@@ -4,6 +4,7 @@ import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import SellOutlinedIcon from "@mui/icons-material/SellOutlined";
+import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
 import UndoOutlinedIcon from "@mui/icons-material/UndoOutlined";
 import {
   Alert,
@@ -23,7 +24,7 @@ import {
 } from "@mui/material";
 import { useMemo } from "react";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
-import { api } from "../api";
+import { api, errorMessage } from "../api";
 import { ColorSwatch } from "../components/ColorSwatch";
 import { EmptyState } from "../components/common";
 import { useFeedback } from "../components/FeedbackProvider";
@@ -179,6 +180,17 @@ export const Prints = () => {
     navigate(`/calcular/${copy.id}`);
   };
 
+  /** Cria o produto de catálogo com o nome, a foto, o custo, o preço e as cores desta impressão. */
+  const toProduct = async (print: PrintDoc) => {
+    try {
+      await api.post(`/products/from-print/${print.id}`);
+      notify(`"${print.name}" agora está na Vitrine.`);
+      navigate("/vitrine");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  };
+
   return (
     <>
       <PageHeader
@@ -292,6 +304,7 @@ export const Prints = () => {
                             : { label: "Vendi", icon: <SellOutlinedIcon fontSize="small" />, onClick: () => markSold(print) },
                           { label: "Abrir", icon: <EditOutlinedIcon fontSize="small" />, onClick: () => navigate(`/calcular/${print.id}`) },
                           { label: "Duplicar", icon: <ContentCopyOutlinedIcon fontSize="small" />, onClick: () => duplicate(print) },
+                          { label: "Transformar em produto", icon: <StorefrontOutlinedIcon fontSize="small" />, onClick: () => toProduct(print) },
                           { label: "Excluir", icon: <DeleteOutlineIcon fontSize="small" />, danger: true, onClick: () => remove(print) },
                         ]}
                       />
