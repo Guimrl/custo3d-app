@@ -5,7 +5,9 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Divider,
+  FormControlLabel,
   IconButton,
   LinearProgress,
   MenuItem,
@@ -61,6 +63,7 @@ const BLANK_FORM: FormState = {
   photoUrl: "",
   quotedAt: "",
   soldAt: "",
+  deductFilament: true,
   notes: "",
 };
 
@@ -100,6 +103,8 @@ export const Calculator = () => {
   const [form, setForm] = useState<FormState>(BLANK_FORM);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  // Se o filamento desta impressão já saiu dos carretéis (para avisar o que muda ao salvar).
+  const [filamentDeducted, setFilamentDeducted] = useState(false);
 
   useEffect(() => {
     const load = async () => {
@@ -124,6 +129,7 @@ export const Calculator = () => {
             quotedAt: toInputDate(print.quotedAt ?? print.createdAt),
             soldAt: toInputDate(print.soldAt),
           });
+          setFilamentDeducted(print.stockDeducted && print.deductFilament !== false);
         } else {
           // Impressão nova: já seleciona a primeira impressora ativa; orçamento com a data de hoje.
           const printer = equipment.find((item) => item.type === "printer" && item.active !== false);
@@ -183,6 +189,16 @@ export const Calculator = () => {
   const dryers = data.equipment.filter((equipment) => equipment.type === "dryer");
   const isDone = form.status === "concluida";
 
+  const deductFilament = form.deductFilament !== false;
+
+  const stockMessage = (complete: boolean) => {
+    if (!complete) {
+      return "Salvo.";
+    }
+
+    return deductFilament ? "Salvo e estoque atualizado." : "Salvo. Materiais descontados; filamento não.";
+  };
+
   /** @param complete true = "Imprimi!" (dá baixa no estoque) */
   const save = async (complete: boolean) => {
     if (!form.name.trim()) {
@@ -205,8 +221,9 @@ export const Calculator = () => {
 
       setError("");
       setForm((current) => ({ ...current, status: saved.status }));
+      setFilamentDeducted(saved.stockDeducted && saved.deductFilament !== false);
       notify(
-        [complete ? "Salvo e estoque atualizado." : "Salvo.", ...(saved.warnings ?? [])].join(" "),
+        [stockMessage(complete), ...(saved.warnings ?? [])].join(" "),
         saved.warnings?.length ? "warning" : "success",
       );
 
@@ -234,7 +251,13 @@ export const Calculator = () => {
     <>
       <PageHeader
         title={id ? form.name || "Impressão" : "Nova impressão"}
-        subtitle={isDone ? "Impressa: estoque já descontado (editar recalcula a baixa)." : "Preencha os dados; o custo é calculado na hora."}
+        subtitle={
+          isDone
+            ? deductFilament
+              ? "Impressa: estoque já descontado (editar recalcula a baixa)."
+              : "Impressa: materiais descontados; o filamento não saiu dos carretéis."
+            : "Preencha os dados; o custo é calculado na hora."
+        }
         actions={
           <>
             <Button variant="outlined" disabled={saving} onClick={() => save(false)}>
@@ -362,7 +385,7 @@ export const Calculator = () => {
             {form.filaments.map((filament, index) => {
               const spool = findById(data.spools, filament.spoolId);
               const pricePerGram = spool ? spoolPricePerGram(spool) : filament.pricePerGram || 0;
-              const isOverStock = spool !== undefined && Number(filament.grams) > spool.remainingGrams;
+              const isOverStock = deductFilament && spool !== undefined && Number(filament.grams) > spool.remainingGrams;
 
               return (
                 <Box key={index}>
@@ -411,6 +434,19 @@ export const Calculator = () => {
                 </Box>
               );
             })}
+            <FormControlLabel
+              control={<Checkbox checked={deductFilament} onChange={(event) => setField("deductFilament", event.target.checked)} />}
+              label="Descontar filamento dos carretéis ao dar baixa"
+            />
+            <Typography variant="caption" sx={{ display: "block", color: isDone && deductFilament !== filamentDeducted ? "warning.main" : "text.secondary" }}>
+              {isDone && filamentDeducted && !deductFilament
+                ? "Esta impressão já descontou o filamento: ao salvar, os gramas voltam para os carretéis."
+                : isDone && !filamentDeducted && deductFilament
+                  ? "Ao salvar, os gramas serão descontados dos carretéis."
+                  : deductFilament
+                    ? "Desmarque se você já pesou os carretéis depois desta impressão."
+                    : "Os gramas entram no custo, mas não saem dos carretéis. Os outros materiais continuam sendo descontados."}
+            </Typography>
           </Section>
 
           <Section

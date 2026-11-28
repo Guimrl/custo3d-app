@@ -158,7 +158,10 @@ export const Prints = () => {
       !print.stockDeducted ||
       (await confirm({
         title: "Devolver o material ao estoque?",
-        message: "O filamento e os materiais desta impressão voltam para os carretéis e materiais.",
+        message:
+          print.deductFilament === false
+            ? "Os materiais desta impressão voltam para o estoque (o filamento não tinha sido descontado)."
+            : "O filamento e os materiais desta impressão voltam para os carretéis e materiais.",
         confirmLabel: "Devolver",
         cancelLabel: "Não devolver",
       }));
@@ -273,6 +276,9 @@ export const Prints = () => {
                           color={isDone ? "success" : "default"}
                           variant={isDone ? "filled" : "outlined"}
                         />
+                        {isDone && print.deductFilament === false && (
+                          <Chip size="small" variant="outlined" label="Filamento não descontado" />
+                        )}
                         {print.soldAt && (
                           <Chip size="small" color="primary" icon={<SellOutlinedIcon />} label={`Vendida ${date(print.soldAt)}`} />
                         )}
