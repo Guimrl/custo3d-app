@@ -7,6 +7,7 @@ import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import SellOutlinedIcon from "@mui/icons-material/LocalOfferOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import SpaceDashboardOutlinedIcon from "@mui/icons-material/SpaceDashboardOutlined";
+import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
 import WidgetsOutlinedIcon from "@mui/icons-material/WidgetsOutlined";
 import {
@@ -37,6 +38,7 @@ import { Equipment } from "./pages/Equipment";
 import { Login } from "./pages/Login";
 import { Prints } from "./pages/Prints";
 import { Settings } from "./pages/Settings";
+import { Showcase } from "./pages/Showcase";
 import { Spools } from "./pages/Spools";
 import { Supplies } from "./pages/Supplies";
 
@@ -52,6 +54,7 @@ interface Page {
 /** Menu, títulos e rotas. Tela nova = arquivo em pages/ + uma linha aqui. */
 const PAGES: Page[] = [
   { path: "/", label: "Painel", icon: <SpaceDashboardOutlinedIcon />, element: <Dashboard /> },
+  { path: "/vitrine", label: "Vitrine", icon: <StorefrontOutlinedIcon />, element: <Showcase /> },
   { path: "/calcular", label: "Nova impressão", icon: <CalculateOutlinedIcon />, element: <Calculator /> },
   { path: "/impressoes", label: "Impressões", icon: <ReceiptLongOutlinedIcon />, element: <Prints /> },
   { path: "/carreteis", label: "Carretéis", icon: <WidgetsOutlinedIcon />, element: <Spools /> },
