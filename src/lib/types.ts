@@ -141,22 +141,23 @@ export interface Product {
 export type ProductDoc = Product & DbFields;
 
 // Estoque de peças prontas
-/** Unidade (filial; a Matriz é a principal), Em análise, expositor de um parceiro ou marketplace. */
-export type LocationType = "unit" | "review" | "consignment" | "marketplace";
+/** Unidade (filial; a Matriz é a principal), Em análise, expositor ou marketplace. */
+export type LocationType = "unit" | "review" | "display" | "marketplace";
 
 export interface Location {
   name: string;
   type: LocationType;
   /** A unidade matriz: recebe a produção e os ajustes. */
   main?: boolean;
-  partnerId?: string | null;
+  /** Expositor que este local representa. */
+  displayId?: string | null;
 }
 export type LocationDoc = Location & DbFields;
 
 export type MovementType = "production" | "transfer" | "sale" | "return" | "loss" | "adjustment";
 
 /** Operação que gerou o movimento. */
-export type MovementOriginKind = "print" | "manual" | "sale" | "visit" | "review";
+export type MovementOriginKind = "print" | "manual" | "sale" | "display" | "visit" | "review";
 
 /** Entrada, saída ou transferência de peças. O saldo é a soma dos movimentos. */
 export interface StockMovement {
@@ -238,6 +239,12 @@ export interface Sale {
   customer?: string;
   paymentMethod?: PaymentMethod | null;
   locationId: string;
+  /** Venda que saiu de um expositor (contagem). */
+  partnerId?: string | null;
+  partnerName?: string;
+  displayId?: string | null;
+  displayName?: string;
+  displayCountId?: string | null;
   items: SaleItem[];
   fees: SaleFee[];
   subtotal: number;
@@ -278,6 +285,105 @@ export interface MissingStock {
   variantName: string;
   available: number;
   needed: number;
+}
+
+// Parceiros e expositores
+export interface PartnerAddress {
+  zipCode?: string;
+  street?: string;
+  number?: string;
+  complement?: string;
+  district?: string;
+  city?: string;
+  state?: string;
+}
+
+/** Quem cuida de expositores. A Matriz é o parceiro próprio: sem repasse nem saldo. */
+export interface Partner {
+  name: string;
+  own: boolean;
+  contactName?: string;
+  phone?: string;
+  email?: string;
+  /** CPF ou CNPJ. */
+  document?: string;
+  address: PartnerAddress;
+  notes?: string;
+  archived?: boolean;
+}
+export type PartnerDoc = Partner & DbFields;
+
+export interface DisplayAssignment {
+  partnerId: string;
+  partnerName: string;
+  startedAt: string;
+  endedAt?: string | null;
+}
+
+/** Uma cor que está no expositor, com custo médio e preços de hoje. */
+export interface DisplayStockLine {
+  productId: string;
+  variantId: string;
+  productName: string;
+  variantName: string;
+  quantity: number;
+  unitCost: number;
+  unitPrice: number;
+  consignmentPrice: number;
+}
+
+/** Expositor físico com um local de estoque próprio, sempre com um parceiro. */
+export interface Display {
+  name: string;
+  partnerId: string;
+  locationId: string;
+  photoUrl?: string;
+  notes?: string;
+  assignments: DisplayAssignment[];
+  lastCountAt?: string | null;
+  archived?: boolean;
+}
+export type DisplayDoc = Display & DbFields & {
+  partnerName: string;
+  partnerOwn: boolean;
+  stock: DisplayStockLine[];
+  pieces: number;
+  /** Peças × custo médio. */
+  costValue: number;
+  /** Peças × preço de venda. */
+  saleValue: number;
+};
+
+export interface DisplayCountLine {
+  productId: string;
+  variantId: string;
+  productName: string;
+  variantName: string;
+  expected: number;
+  remaining: number;
+  sold: number;
+  unitPrice: number;
+}
+
+/** Contagem de expositor: o que faltou virou a venda `saleId`. */
+export interface DisplayCountDoc extends DbFields {
+  date: string;
+  displayId: string;
+  displayName: string;
+  partnerId: string;
+  partnerName: string;
+  own: boolean;
+  lines: DisplayCountLine[];
+  saleId?: string | null;
+  notes?: string;
+  userName?: string;
+}
+
+/** Uma cor e quantidade para adicionar, remover ou transferir. */
+export interface MoveLine {
+  productId: string;
+  variantId: string;
+  quantity: number;
 }
 
 // Outros materiais
