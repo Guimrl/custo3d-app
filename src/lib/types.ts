@@ -502,3 +502,76 @@ export interface Summary {
   /** Peças prontas em todos os locais, pelo custo médio. */
   readyStock: { pieces: number; value: number };
 }
+
+// Relatórios
+export interface ReportBestSeller {
+  productId: string;
+  variantId: string;
+  productName: string;
+  variantName: string;
+  pieces: number;
+  revenue: number;
+  profit: number;
+  /** Lucro ÷ faturamento, em %. */
+  marginPct: number;
+}
+
+export interface ReportMonth {
+  month: string;
+  salesRevenue: number;
+  salesProfit: number;
+  salesPieces: number;
+  ordersRevenue: number;
+  ordersProfit: number;
+  ordersPieces: number;
+  revenue: number;
+  profit: number;
+}
+
+export interface ReportLoss {
+  id: string;
+  date: string;
+  type: MovementType;
+  productName: string;
+  variantName: string;
+  quantity: number;
+  /** Quantidade × custo congelado no movimento. */
+  value: number;
+  reason: string;
+  userName: string;
+}
+
+export interface ReportStalled {
+  productId: string;
+  variantId: string;
+  productName: string;
+  variantName: string;
+  pieces: number;
+  unitCost: number;
+  value: number;
+  neverSold: boolean;
+  /** Dias desde a última venda (ou entrada, se nunca vendeu). */
+  daysStill: number | null;
+  lastSaleAt?: string | null;
+  lastEntryAt?: string | null;
+}
+
+export interface ReportLocation {
+  locationId: string;
+  name: string;
+  type: LocationType | "";
+  pieces: number;
+  value: number;
+}
+
+export interface Reports {
+  from: string;
+  to: string;
+  stalledDays: number;
+  bestSellers: ReportBestSeller[];
+  monthly: ReportMonth[];
+  losses: ReportLoss[];
+  lossesValue: number;
+  stalled: ReportStalled[];
+  stockByLocation: ReportLocation[];
+}

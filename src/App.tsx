@@ -1,3 +1,4 @@
+import AssessmentOutlinedIcon from "@mui/icons-material/AssessmentOutlined";
 import CalculateOutlinedIcon from "@mui/icons-material/CalculateOutlined";
 import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
 import LogoutIcon from "@mui/icons-material/Logout";
@@ -38,6 +39,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { Equipment } from "./pages/Equipment";
 import { Login } from "./pages/Login";
 import { Prints } from "./pages/Prints";
+import { Reports } from "./pages/Reports";
 import { Sales } from "./pages/Sales";
 import { Settings } from "./pages/Settings";
 import { Showcase } from "./pages/Showcase";
@@ -64,6 +66,7 @@ const PAGES: Page[] = [
   { path: "/marcas", label: "Marcas", icon: <SellOutlinedIcon />, element: <Brands /> },
   { path: "/materiais", label: "Outros materiais", icon: <Inventory2OutlinedIcon />, element: <Supplies /> },
   { path: "/equipamentos", label: "Equipamentos", icon: <PrintOutlinedIcon />, element: <Equipment /> },
+  { path: "/relatorios", label: "Relatórios", icon: <AssessmentOutlinedIcon />, element: <Reports /> },
   { path: "/configuracoes", label: "Configurações", icon: <SettingsOutlinedIcon />, element: <Settings /> },
 ];
 
