@@ -44,8 +44,9 @@ export const theme = createTheme({
     },
     MuiTableCell: {
       styleOverrides: {
+        // vars segue o modo claro/escuro; palette.text fica sempre com a cor do claro.
         head: ({ theme: currentTheme }) => ({
-          color: currentTheme.palette.text.secondary,
+          color: (currentTheme.vars ?? currentTheme).palette.text.secondary,
           fontWeight: 500,
         }),
       },

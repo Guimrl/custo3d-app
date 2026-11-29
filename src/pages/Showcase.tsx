@@ -4,6 +4,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
+import PointOfSaleOutlinedIcon from "@mui/icons-material/PointOfSaleOutlined";
 import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import UnarchiveOutlinedIcon from "@mui/icons-material/UnarchiveOutlined";
 import {
@@ -30,6 +31,7 @@ import { useFeedback } from "../components/FeedbackProvider";
 import { FilterBar } from "../components/FilterBar";
 import { FormDialog, type FieldDef, type FormValues } from "../components/FormDialog";
 import { MovementsDialog } from "../components/MovementsDialog";
+import { SaleDialog } from "../components/SaleDialog";
 import { PageHeader } from "../components/PageHeader";
 import { Photo, PhotoField } from "../components/Photo";
 import { RowActions } from "../components/RowActions";
@@ -38,8 +40,9 @@ import { useResource } from "../hooks/useResource";
 import { analyzePrice } from "../lib/calc";
 import { money, percent, today } from "../lib/format";
 import { activeVariants, consignmentPriceOf, defaultConsignmentPrice, STORE_SHARE } from "../lib/products";
+import { balancesAt } from "../lib/sales";
 import { totalsByVariant } from "../lib/stock";
-import type { ColorMode, ProductDoc, ProductVariant, Settings, StockBalance } from "../lib/types";
+import type { ColorMode, LocationDoc, ProductDoc, ProductVariant, Settings, StockBalance } from "../lib/types";
 
 const NO_COLLECTION = "Sem coleção";
 
@@ -201,6 +204,8 @@ export const Showcase = () => {
   const [filters, setFilters] = useFilters({ search: "", collection: "", inStock: false, archived: false }, "filtros-vitrine");
   const { items, loading, error, reload } = useResource<ProductDoc>(`/products${filters.archived ? "?all=true" : ""}`);
   const { confirm } = useFeedback();
+  const { items: locations } = useResource<LocationDoc>("/locations");
+  const [selling, setSelling] = useState<ProductDoc | null>(null);
   const [settings, setSettings] = useState<Partial<Settings>>({});
   const [editing, setEditing] = useState<FormValues | null>(null);
   const { items: balances, reload: reloadBalances } = useResource<StockBalance>("/stock");
@@ -363,6 +368,9 @@ export const Showcase = () => {
                         <RowActions
                           actions={[
                             { label: "Editar", icon: <EditOutlinedIcon fontSize="small" />, onClick: () => openEdit(product) },
+                            ...(product.archived
+                              ? []
+                              : [{ label: "Vender", icon: <PointOfSaleOutlinedIcon fontSize="small" />, onClick: () => setSelling(product) }]),
                             { label: "Ajustar estoque", icon: <TuneOutlinedIcon fontSize="small" />, onClick: () => setAdjusting(product) },
                             { label: "Movimentos", icon: <HistoryOutlinedIcon fontSize="small" />, onClick: () => setMovementsOf(product) },
                             {
@@ -408,6 +416,20 @@ export const Showcase = () => {
           initial={{ variantId: activeVariants(adjusting)[0]?.id ?? "", direction: "in", quantity: "", date: today(), reason: "" }}
           onSubmit={saveAdjustment}
           onClose={() => setAdjusting(null)}
+        />
+      )}
+
+      {selling && (
+        <SaleDialog
+          products={items.filter((product) => !product.archived)}
+          available={balancesAt(balances, locations.find((location) => location.main)?.id)}
+          cardFeePct={Number(settings.platformFeePct) || 0}
+          initialProductId={selling.id}
+          onClose={() => setSelling(null)}
+          onSaved={() => {
+            setSelling(null);
+            reloadBalances();
+          }}
         />
       )}
 

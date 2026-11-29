@@ -42,6 +42,19 @@ export const writeSession = (session: Session | null) => {
   }
 };
 
+/** Erro da API com o status HTTP e o corpo da resposta (ex.: o que falta no estoque, no 409). */
+export class ApiError extends Error {
+  status: number;
+  data: Record<string, unknown>;
+
+  constructor(message: string, status: number, data: Record<string, unknown>) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.data = data;
+  }
+}
+
 const request = async <T>(
   method: string,
   url: string,
@@ -72,7 +85,7 @@ const request = async <T>(
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.message || `Erro ${response.status}`);
+    throw new ApiError(data.message || `Erro ${response.status}`, response.status, data);
   }
 
   return data as T;

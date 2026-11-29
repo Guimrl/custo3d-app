@@ -39,6 +39,9 @@ const describe = (movement: StockMovementDoc) => {
   if (movement.origin.kind === "print") {
     return "Impressão concluída";
   }
+  if (movement.origin.kind === "sale" && movement.type === "sale") {
+    return "Venda";
+  }
 
   return movement.reason ?? "";
 };
