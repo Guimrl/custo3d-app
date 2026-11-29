@@ -33,7 +33,7 @@ import { countPriceOf, needsCountBeforeMove } from "../lib/displays";
 import { date, money, today } from "../lib/format";
 import { activeVariants } from "../lib/products";
 import { PAYMENT_LABELS } from "../lib/sales";
-import { MOVEMENT_LABELS, signedQuantity } from "../lib/stock";
+import { locationLabel, MOVEMENT_LABELS, signedQuantity } from "../lib/stock";
 import type {
   DisplayCountDoc,
   DisplayDoc,
@@ -183,7 +183,7 @@ const AddRows = ({
             >
               {variants.map((variant) => (
                 <MenuItem key={variant.id} value={variant.id}>
-                  {variant.name} · {matrix.get(variant.id ?? "") ?? 0} na Matriz
+                  {variant.name} · {matrix.get(variant.id ?? "") ?? 0} no estoque
                 </MenuItem>
               ))}
             </TextField>
@@ -277,8 +277,8 @@ export const DisplayStockDialog = ({
           throw caught;
         }
         const confirmed = await confirm({
-          title: "Colocar sem estoque na Matriz?",
-          message: `${caught.message} Para seguir, o sistema registra antes um ajuste de entrada na Matriz com o motivo "Abastecimento de expositor sem estoque registrado".`,
+          title: "Colocar sem peças no estoque?",
+          message: `${caught.message} Para seguir, o sistema registra antes um ajuste de entrada no estoque da Matriz com o motivo "Abastecimento de expositor sem estoque registrado".`,
           confirmLabel: "Registrar ajuste e colocar",
         });
         if (!confirmed) {
@@ -298,10 +298,10 @@ export const DisplayStockDialog = ({
   return (
     <ActionDialog title={`Abastecer ou trocar: ${display.name}`} error={error} busy={busy} submitLabel="Salvar" onSubmit={save} onClose={onClose} maxWidth="md">
       <TextField label="Data" type="date" value={dateValue} onChange={(event) => setDateValue(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={{ maxWidth: 200 }} />
-      <Typography variant="subtitle2">Colocar no expositor (sai da Matriz)</Typography>
+      <Typography variant="subtitle2">Colocar no expositor (sai do estoque da Matriz)</Typography>
       <AddRows lines={lines} setLines={setLines} products={products} matrix={matrix} />
       <Divider />
-      <Typography variant="subtitle2">Tirar do expositor (volta para a Matriz)</Typography>
+      <Typography variant="subtitle2">Tirar do expositor (volta para o estoque da Matriz)</Typography>
       <ExistingRows display={display} values={removing} label="Tirar" onChange={(variantId, value) => setRemoving((current) => ({ ...current, [variantId]: value }))} />
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
         Para trocar uma cor por outra, tire uma e coloque a outra na mesma operação. Peça vendida não se tira aqui: ela sai na contagem.
@@ -431,8 +431,8 @@ export const CountDialog = ({
     <ActionDialog title={`Contar ${display.name}`} error={error} busy={busy} submitLabel="Salvar contagem" onSubmit={save} onClose={onClose} maxWidth="md">
       <Alert severity="info" icon={false}>
         {display.partnerOwn
-          ? "Expositor da Matriz: o que faltou vira venda direta, pelo preço de venda."
-          : `Expositor com ${display.partnerName}: o que faltou vira venda consignada, pelo repasse por peça. O pagamento do parceiro entra na próxima entrega.`}
+          ? "Expositor da própria loja (Matriz): o que faltou vira venda direta, pelo preço de venda."
+          : `Expositor com ${display.partnerName}: o que faltou vira venda consignada, pelo repasse (preço menos a parte do parceiro, definida em Parceiros). O pagamento do parceiro entra na próxima entrega.`}
       </Alert>
       <FieldGrid minWidth={180}>
         <TextField label="Data" type="date" value={dateValue} onChange={(event) => setDateValue(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
@@ -572,7 +572,7 @@ export const HistoryDialog = ({ display, onClose }: { display: DisplayDoc; onClo
       .then(setData)
       .catch((caught) => setError(errorMessage(caught)));
   }, [display.id]);
-  const nameOf = (id?: string | null) => (id ? (locations.find((location) => location.id === id)?.name ?? "?") : "");
+  const nameOf = (id?: string | null) => (id ? locationLabel(locations.find((location) => location.id === id)) || "?" : "");
 
   return (
     <ActionDialog title={`Histórico: ${display.name}`} error={error} busy={false} onClose={onClose} maxWidth="md">

@@ -53,8 +53,14 @@ const PERIODS = [
 ];
 
 const STATUS = [
-  { value: "orcamento", label: "Orçamentos" },
+  { value: "orcamento", label: "Só orçadas" },
   { value: "concluida", label: "Impressas" },
+];
+
+/** Encomenda é impressão sem produto; produção para estoque é a ligada a um produto. */
+const KINDS = [
+  { value: "orders", label: "Encomendas" },
+  { value: "stock", label: "Produção para estoque" },
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -74,8 +80,8 @@ const periodStart = (period: string): Date | null => {
 
 export const Prints = () => {
   const [filters, setFilters] = useFilters(
-    { search: "", status: "", sale: "", customer: "", period: "", filament: "" },
-    "filtros-impressoes",
+    { search: "", kind: "orders", status: "", sale: "", customer: "", period: "", filament: "" },
+    "filtros-orcamentos",
   );
   // O status a API já filtra; o resto é filtrado aqui.
   const { items, loading, error, reload } = useResource<PrintDoc>(
@@ -95,6 +101,7 @@ export const Prints = () => {
     return items.filter(
       (print) =>
         matches([print.name, print.customer, print.notes, ...print.filaments.map((filament) => filament.label)].join(" "), filters.search) &&
+        (!filters.kind || (filters.kind === "stock") === Boolean(print.productId)) &&
         (!filters.customer || print.customer === filters.customer) &&
         (!filters.filament || print.filaments.some((filament) => filament.label === filters.filament)) &&
         (!filters.sale || (filters.sale === "sold") === Boolean(print.soldAt)) &&
@@ -187,8 +194,8 @@ export const Prints = () => {
   const toProduct = async (print: PrintDoc) => {
     try {
       await api.post(`/products/from-print/${print.id}`);
-      notify(`"${print.name}" agora está na Vitrine.`);
-      navigate("/vitrine");
+      notify(`"${print.name}" agora é um produto.`);
+      navigate("/produtos");
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
@@ -197,11 +204,11 @@ export const Prints = () => {
   return (
     <>
       <PageHeader
-        title="Impressões e orçamentos"
-        subtitle="Orçamentos não mexem no estoque; ao marcar como impressa, o material é descontado."
+        title="Orçamentos"
+        subtitle="Encomendas sob medida, de uma peça ou em lote. Orçar não mexe no estoque; ao marcar como impressa, o material é descontado."
         actions={
           <Button variant="contained" startIcon={<AddIcon />} component={RouterLink} to="/calcular">
-            Nova
+            Novo orçamento
           </Button>
         }
       />
@@ -211,6 +218,7 @@ export const Prints = () => {
         onSearch={(search) => setFilters({ search })}
         placeholder="Buscar peça, cliente, filamento…"
         selects={[
+          { key: "kind", label: "Tipo", value: filters.kind, options: KINDS },
           { key: "status", label: "Status", value: filters.status, options: STATUS },
           { key: "sale", label: "Venda", value: filters.sale, options: SALE_OPTIONS },
           { key: "customer", label: "Cliente", value: filters.customer, options: customers },

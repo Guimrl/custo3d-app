@@ -20,7 +20,7 @@ import { useState } from "react";
 import { api, errorMessage } from "../api";
 import { useResource } from "../hooks/useResource";
 import { date, money } from "../lib/format";
-import { MOVEMENT_LABELS, signedQuantity } from "../lib/stock";
+import { locationLabel, MOVEMENT_LABELS, signedQuantity } from "../lib/stock";
 import type { LocationDoc, ProductDoc, StockMovementDoc } from "../lib/types";
 import { useFeedback } from "./FeedbackProvider";
 
@@ -56,7 +56,7 @@ export const MovementsDialog = ({ product, onClose, onChanged }: MovementsDialog
   const { items, loading, error, reload } = useResource<StockMovementDoc>(`/stock/movements?productId=${product.id}`);
   const { items: locations } = useResource<LocationDoc>("/locations");
   const { confirm, notify } = useFeedback();
-  const nameOf = (id?: string | null) => (id ? (locations.find((location) => location.id === id)?.name ?? "") : "");
+  const nameOf = (id?: string | null) => (id ? locationLabel(locations.find((location) => location.id === id)) : "");
   const [busy, setBusy] = useState(false);
 
   const reverse = async (movement: StockMovementDoc) => {

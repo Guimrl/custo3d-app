@@ -37,6 +37,14 @@ const FIELDS: FieldDef[] = [
   { name: "phone", label: "Telefone / WhatsApp" },
   { name: "email", label: "E-mail" },
   { name: "document", label: "CPF ou CNPJ" },
+  {
+    name: "storeSharePct",
+    label: "Parte do parceiro na consignação",
+    type: "number",
+    suffix: "%",
+    full: true,
+    help: "Quanto do preço de venda fica com ele. Ex.: 30% num chaveiro de R$ 8 = repasse de R$ 5,60 por peça. Não vale para a Matriz.",
+  },
   { name: "zipCode", label: "CEP" },
   { name: "street", label: "Rua" },
   { name: "number", label: "Número" },
@@ -55,11 +63,12 @@ const fromForm = (values: FormValues) => ({
   phone: values.phone,
   email: values.email,
   document: values.document,
+  storeSharePct: values.storeSharePct === "" || values.storeSharePct === undefined ? 30 : Number(values.storeSharePct),
   notes: values.notes,
   address: Object.fromEntries(ADDRESS_FIELDS.map((field) => [field, values[field] ?? ""])),
 });
 
-const BLANK: FormValues = { name: "", address: {} };
+const BLANK: FormValues = { name: "", storeSharePct: 30, address: {} };
 
 /** Parceiros (/parceiros): quem cuida dos expositores. A Matriz é a própria loja. */
 export const Partners = () => {
@@ -132,6 +141,7 @@ export const Partners = () => {
                 <TableCell>Parceiro</TableCell>
                 <TableCell>Contato</TableCell>
                 <TableCell>Endereço</TableCell>
+                <TableCell align="right">Parte dele</TableCell>
                 <TableCell align="right">Expositores</TableCell>
                 <TableCell align="right">Peças</TableCell>
                 <TableCell />
@@ -155,6 +165,7 @@ export const Partners = () => {
                       )}
                     </TableCell>
                     <TableCell>{addressLine(partner.address) || "—"}</TableCell>
+                    <TableCell align="right">{partner.own ? "—" : `${partner.storeSharePct ?? 30}%`}</TableCell>
                     <TableCell align="right">{own.length ? own.map((display) => display.name).join(", ") : "—"}</TableCell>
                     <TableCell align="right">{own.reduce((sum, display) => sum + display.pieces, 0)}</TableCell>
                     <TableCell align="right">

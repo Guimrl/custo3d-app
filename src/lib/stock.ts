@@ -1,4 +1,4 @@
-import type { MovementType, StockBalance, StockMovementDoc } from "./types";
+import type { LocationType, MovementType, StockBalance, StockMovementDoc } from "./types";
 
 /** Nome de cada tipo de movimento na tela. */
 export const MOVEMENT_LABELS: Record<MovementType, string> = {
@@ -30,4 +30,22 @@ export const signedQuantity = (movement: Pick<StockMovementDoc, "quantity" | "fr
   }
 
   return String(movement.quantity);
+};
+
+/** Prefixo de cada tipo de local, para "Estoque Matriz" e "Expositor Matriz" não se confundirem. */
+const LOCATION_PREFIX: Record<LocationType, string> = {
+  unit: "Estoque",
+  review: "",
+  display: "Expositor",
+  marketplace: "Marketplace",
+};
+
+/** "Estoque Matriz", "Expositor Anetech", "Em análise". */
+export const locationLabel = (location?: { name: string; type: LocationType | "" } | null) => {
+  if (!location) {
+    return "";
+  }
+  const prefix = location.type ? LOCATION_PREFIX[location.type] : "";
+
+  return prefix ? `${prefix} ${location.name}` : location.name;
 };
