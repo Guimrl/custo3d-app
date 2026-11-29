@@ -27,6 +27,7 @@ import { PhotoField } from "../components/Photo";
 import { PricingPanel } from "../components/PricingPanel";
 import { ProductionSection } from "../components/ProductionSection";
 import { calculateCost, spoolPricePerGram, supplyUnitCost } from "../lib/calc";
+import { followLotQuantity } from "../lib/products";
 import { grams, money, percent, toInputDate, today } from "../lib/format";
 import type {
   EquipmentDoc,
@@ -190,6 +191,19 @@ export const Calculator = () => {
   const setField = <Key extends keyof FormState>(key: Key, value: FormState[Key]) =>
     setForm((current) => ({ ...current, [key]: value }));
 
+  // Com produto de uma cor só, as peças da cor acompanham o tamanho do lote.
+  const changeLotQuantity = (quantity: number) =>
+    setForm((current) => ({
+      ...current,
+      quantity,
+      producedUnits: followLotQuantity(
+        data.products.find((product) => product.id === current.productId),
+        current.producedUnits ?? [],
+        Number(current.quantity) || 1,
+        quantity,
+      ),
+    }));
+
   const updateFilament = (position: number, patch: Partial<PrintFilament>) =>
     setField("filaments", form.filaments.map((filament, index) => (index === position ? { ...filament, ...patch } : filament)));
 
@@ -324,7 +338,7 @@ export const Calculator = () => {
                 step={1}
                 min={1}
                 value={form.quantity}
-                onChange={(value) => setField("quantity", Number(value) || 0)}
+                onChange={(value) => changeLotQuantity(Number(value) || 0)}
                 helperText="Quantas peças saem desta impressão"
               />
               <TextField

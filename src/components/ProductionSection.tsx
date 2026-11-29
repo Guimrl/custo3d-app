@@ -20,7 +20,7 @@ interface ProductionSectionProps {
 
 /**
  * Liga a impressão a um produto da Vitrine: ao dar baixa, as peças boas de
- * cada cor entram no estoque de Casa, com custo = total do lote ÷ peças.
+ * cada cor entram no estoque da Matriz, com custo = total do lote ÷ peças.
  */
 export const ProductionSection = ({
   products,
@@ -68,7 +68,7 @@ export const ProductionSection = ({
   return (
     <Section
       title="Produto da Vitrine"
-      subtitle={isDone ? "Peças desta impressão no estoque de Casa." : "Ao dar baixa, as peças boas entram no estoque de Casa."}
+      subtitle={isDone ? "Peças desta impressão no estoque da Matriz." : "Ao dar baixa, as peças boas entram no estoque da Matriz."}
     >
       <Stack spacing={2}>
         <TextField select fullWidth label="Produto" value={productId ?? ""} onChange={(event) => chooseProduct(event.target.value)}>
