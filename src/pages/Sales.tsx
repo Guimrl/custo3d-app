@@ -160,7 +160,7 @@ export const Sales = () => {
     <>
       <PageHeader
         title="Vendas"
-        subtitle="Vendas da Vitrine. As encomendas sob medida continuam em Impressões."
+        subtitle="Vendas de pronta entrega: do estoque e das contagens dos expositores. As encomendas ficam em Orçamentos."
         actions={
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)} disabled={!products.length}>
             Nova venda

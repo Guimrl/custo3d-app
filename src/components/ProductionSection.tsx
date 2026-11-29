@@ -67,7 +67,7 @@ export const ProductionSection = ({
 
   return (
     <Section
-      title="Produto da Vitrine"
+      title="Produto do estoque"
       subtitle={isDone ? "Peças desta impressão no estoque da Matriz." : "Ao dar baixa, as peças boas entram no estoque da Matriz."}
     >
       <Stack spacing={2}>

@@ -308,6 +308,8 @@ export interface Partner {
   /** CPF ou CNPJ. */
   document?: string;
   address: PartnerAddress;
+  /** % do preço de venda que fica com o parceiro na consignação; o repasse é o resto. */
+  storeSharePct: number;
   notes?: string;
   archived?: boolean;
 }

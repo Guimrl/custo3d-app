@@ -115,18 +115,18 @@ export const Dashboard = () => {
           <Kpi
             label="Faturamento"
             value={money(summary.revenue)}
-            detail={`Vitrine ${money(summary.sales.revenue)} · encomendas ${money(summary.orders.revenue)}`}
+            detail={`pronta entrega ${money(summary.sales.revenue)} · encomendas ${money(summary.orders.revenue)}`}
           />
           <Kpi
             label="Lucro"
             value={money(summary.profit)}
-            detail={`Vitrine ${money(summary.sales.profit)} · encomendas ${money(summary.orders.profit)}`}
+            detail={`pronta entrega ${money(summary.sales.profit)} · encomendas ${money(summary.orders.profit)}`}
             color={summary.profit < 0 ? "error.main" : "success.main"}
           />
           <Kpi
             label="Peças vendidas"
             value={String(summary.piecesSold)}
-            detail={`${summary.sales.count} venda(s) na Vitrine · ${summary.orders.count} encomenda(s)`}
+            detail={`${summary.sales.count} venda(s) de pronta entrega · ${summary.orders.count} encomenda(s)`}
           />
           <Kpi
             label="Estoque pronto"

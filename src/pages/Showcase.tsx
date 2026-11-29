@@ -3,9 +3,6 @@ import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
 import CloseIcon from "@mui/icons-material/Close";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
-import PointOfSaleOutlinedIcon from "@mui/icons-material/PointOfSaleOutlined";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import UnarchiveOutlinedIcon from "@mui/icons-material/UnarchiveOutlined";
 import {
   Alert,
@@ -30,19 +27,16 @@ import { EmptyState, FieldGrid } from "../components/common";
 import { useFeedback } from "../components/FeedbackProvider";
 import { FilterBar } from "../components/FilterBar";
 import { FormDialog, type FieldDef, type FormValues } from "../components/FormDialog";
-import { MovementsDialog } from "../components/MovementsDialog";
-import { SaleDialog } from "../components/SaleDialog";
 import { PageHeader } from "../components/PageHeader";
 import { Photo, PhotoField } from "../components/Photo";
 import { RowActions } from "../components/RowActions";
 import { matches, uniqueSorted, useFilters } from "../hooks/useFilters";
 import { useResource } from "../hooks/useResource";
 import { analyzePrice } from "../lib/calc";
-import { money, percent, today } from "../lib/format";
-import { activeVariants, consignmentPriceOf, defaultConsignmentPrice, STORE_SHARE } from "../lib/products";
-import { balancesAt } from "../lib/sales";
+import { money, percent } from "../lib/format";
+import { activeVariants, defaultConsignmentPrice } from "../lib/products";
 import { totalsByVariant } from "../lib/stock";
-import type { ColorMode, LocationDoc, ProductDoc, ProductVariant, Settings, StockBalance } from "../lib/types";
+import type { ColorMode, ProductDoc, ProductVariant, Settings, StockBalance } from "../lib/types";
 
 const NO_COLLECTION = "Sem coleção";
 
@@ -76,7 +70,7 @@ const VariantsEditor = ({ value, onChange }: VariantsEditorProps) => {
               />
               {variant.id && (
                 <FormControlLabel
-                  label="Arquivada (some da Vitrine)"
+                  label="Arquivada (some das listas de venda)"
                   control={
                     <Switch
                       size="small"
@@ -116,13 +110,6 @@ const fieldsFor = (collections: string[]): FieldDef[] => [
   { name: "suggestedPrice", label: "Preço de venda", type: "number", suffix: "R$", required: true },
   { name: "unitCost", label: "Custo por peça", type: "number", suffix: "R$", help: "Use o custo por peça da impressão." },
   {
-    name: "consignmentPrice",
-    label: "Repasse na consignação",
-    type: "number",
-    suffix: "R$",
-    help: `Quanto você recebe por peça vendida no expositor. Vazio = ${percent((1 - STORE_SHARE) * 100)} do preço.`,
-  },
-  {
     name: "variants",
     label: "Cores",
     full: true,
@@ -145,36 +132,10 @@ const blankProduct = (): FormValues => ({
   collectionName: "",
   suggestedPrice: "",
   unitCost: "",
-  consignmentPrice: "",
   variants: [{ name: "Padrão", colors: ["#3b82f6"], colorMode: "solid" }],
   photoUrl: "",
   description: "",
 });
-
-/** Ajuste com motivo: entrada (achei peças a mais) ou saída (achei a menos). */
-const adjustFieldsFor = (product: ProductDoc, totals: Map<string, number>): FieldDef[] => [
-  {
-    name: "variantId",
-    label: "Cor",
-    type: "select",
-    required: true,
-    options: product.variants
-      .filter((variant) => !variant.archived)
-      .map((variant) => ({ value: variant.id ?? "", label: `${variant.name} (${totals.get(variant.id ?? "") ?? 0} em estoque)` })),
-  },
-  {
-    name: "direction",
-    label: "Tipo",
-    type: "select",
-    options: [
-      { value: "in", label: "Entrada (achei peças a mais)" },
-      { value: "out", label: "Saída (achei peças a menos)" },
-    ],
-  },
-  { name: "quantity", label: "Quantidade", type: "number", suffix: "peças", required: true },
-  { name: "date", label: "Data", type: "date" },
-  { name: "reason", label: "Motivo", required: true, full: true, placeholder: "Ex.: contagem semanal, peça quebrou" },
-];
 
 const InfoRow = ({ label, value }: { label: string; value: string }) => (
   <Stack direction="row" sx={{ justifyContent: "space-between", gap: 1 }}>
@@ -187,30 +148,26 @@ const InfoRow = ({ label, value }: { label: string; value: string }) => (
   </Stack>
 );
 
-/** Lucro na venda direta (com a taxa da maquininha) e na consignação (repasse − custo). */
+/**
+ * Lucro na venda direta (com a taxa da maquininha) e na consignação. O repasse
+ * depende do parceiro; aqui usa a parte padrão (30%) só como referência.
+ */
 const profitsOf = (values: FormValues | ProductDoc, settings: Partial<Settings>) => {
   const cost = Number(values.unitCost) || 0;
   const direct = analyzePrice(cost, Number(values.suggestedPrice) || 0, settings);
-  const consignment = consignmentPriceOf({
-    consignmentPrice: Number(values.consignmentPrice) || 0,
-    suggestedPrice: Number(values.suggestedPrice) || 0,
-  });
+  const consignment = defaultConsignmentPrice(values.suggestedPrice);
 
   return { direct, consignment, consignmentProfit: consignment - cost };
 };
 
-/** Vitrine (/vitrine): o catálogo de produtos, agrupado por coleção. */
+/** Produtos (/produtos): o catálogo, agrupado por coleção. Quantidades, ajustes e vendas ficam em Estoque. */
 export const Showcase = () => {
   const [filters, setFilters] = useFilters({ search: "", collection: "", inStock: false, archived: false }, "filtros-vitrine");
   const { items, loading, error, reload } = useResource<ProductDoc>(`/products${filters.archived ? "?all=true" : ""}`);
   const { confirm } = useFeedback();
-  const { items: locations } = useResource<LocationDoc>("/locations");
-  const [selling, setSelling] = useState<ProductDoc | null>(null);
   const [settings, setSettings] = useState<Partial<Settings>>({});
   const [editing, setEditing] = useState<FormValues | null>(null);
-  const { items: balances, reload: reloadBalances } = useResource<StockBalance>("/stock");
-  const [adjusting, setAdjusting] = useState<ProductDoc | null>(null);
-  const [movementsOf, setMovementsOf] = useState<ProductDoc | null>(null);
+  const { items: balances } = useResource<StockBalance>("/stock");
 
   const totals = useMemo(() => totalsByVariant(balances), [balances]);
   const stockOf = (product: ProductDoc) =>
@@ -261,11 +218,6 @@ export const Showcase = () => {
     await reload();
   };
 
-  const saveAdjustment = async (values: FormValues) => {
-    await api.post("/stock/adjustments", { ...values, productId: adjusting?.id });
-    await reloadBalances();
-  };
-
   const toggleArchive = async (product: ProductDoc) => {
     await api.put(`/products/${product.id}`, { archived: !product.archived });
     await reload();
@@ -274,7 +226,7 @@ export const Showcase = () => {
   const remove = async (product: ProductDoc) => {
     const confirmed = await confirm({
       title: `Excluir "${product.name}"?`,
-      message: "Para só tirar da Vitrine, use Arquivar.",
+      message: "Para só tirar das listas, use Arquivar.",
       confirmLabel: "Excluir",
       danger: true,
     });
@@ -291,8 +243,8 @@ export const Showcase = () => {
   return (
     <>
       <PageHeader
-        title="Vitrine"
-        subtitle={`${visible.length} produtos no catálogo`}
+        title="Produtos"
+        subtitle={`${visible.length} produtos no catálogo. As quantidades, os ajustes e as vendas ficam em Estoque.`}
         actions={
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing(blankProduct())}>
             Novo produto
@@ -368,11 +320,6 @@ export const Showcase = () => {
                         <RowActions
                           actions={[
                             { label: "Editar", icon: <EditOutlinedIcon fontSize="small" />, onClick: () => openEdit(product) },
-                            ...(product.archived
-                              ? []
-                              : [{ label: "Vender", icon: <PointOfSaleOutlinedIcon fontSize="small" />, onClick: () => setSelling(product) }]),
-                            { label: "Ajustar estoque", icon: <TuneOutlinedIcon fontSize="small" />, onClick: () => setAdjusting(product) },
-                            { label: "Movimentos", icon: <HistoryOutlinedIcon fontSize="small" />, onClick: () => setMovementsOf(product) },
                             {
                               label: product.archived ? "Reativar" : "Arquivar",
                               icon: product.archived ? <UnarchiveOutlinedIcon fontSize="small" /> : <ArchiveOutlinedIcon fontSize="small" />,
@@ -399,7 +346,7 @@ export const Showcase = () => {
                         label="Venda direta"
                         value={product.suggestedPrice ? `${money(direct.price)} · lucro ${money(direct.profit)} (${percent(direct.marginPct)})` : "—"}
                       />
-                      <InfoRow label="Consignado" value={`repasse ${money(consignment)} · lucro ${money(consignmentProfit)}`} />
+                      <InfoRow label="Consignado (30%)" value={`repasse ${money(consignment)} · lucro ${money(consignmentProfit)}`} />
                     </CardContent>
                   </Card>
                 );
@@ -408,34 +355,6 @@ export const Showcase = () => {
           </Box>
         ))}
       </Stack>
-
-      {adjusting && (
-        <FormDialog
-          title={`Ajustar estoque: ${adjusting.name}`}
-          fields={adjustFieldsFor(adjusting, totals)}
-          initial={{ variantId: activeVariants(adjusting)[0]?.id ?? "", direction: "in", quantity: "", date: today(), reason: "" }}
-          onSubmit={saveAdjustment}
-          onClose={() => setAdjusting(null)}
-        />
-      )}
-
-      {selling && (
-        <SaleDialog
-          products={items.filter((product) => !product.archived)}
-          available={balancesAt(balances, locations.find((location) => location.main)?.id)}
-          cardFeePct={Number(settings.platformFeePct) || 0}
-          initialProductId={selling.id}
-          onClose={() => setSelling(null)}
-          onSaved={() => {
-            setSelling(null);
-            reloadBalances();
-          }}
-        />
-      )}
-
-      {movementsOf && (
-        <MovementsDialog product={movementsOf} onClose={() => setMovementsOf(null)} onChanged={reloadBalances} />
-      )}
 
       {editing && (
         <FormDialog
@@ -455,9 +374,8 @@ export const Showcase = () => {
               <Alert severity={direct.profit < 0 || consignmentProfit < 0 ? "warning" : "info"} icon={false} sx={{ mt: 2 }}>
                 Venda direta: lucro <b>{money(direct.profit)}</b> por peça ({percent(direct.marginPct)} de margem).
                 <br />
-                Consignado: repasse <b>{money(consignment)}</b>
-                {!Number(values.consignmentPrice) && ` (padrão: ${money(defaultConsignmentPrice(values.suggestedPrice))})`}, lucro{" "}
-                <b>{money(consignmentProfit)}</b> por peça.
+                Consignado num parceiro que fica com 30%: repasse <b>{money(consignment)}</b>, lucro{" "}
+                <b>{money(consignmentProfit)}</b> por peça. A parte de cada parceiro é definida em Parceiros.
               </Alert>
             );
           }}

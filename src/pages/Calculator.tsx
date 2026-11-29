@@ -224,14 +224,14 @@ export const Calculator = () => {
     return deductFilament ? "Salvo e estoque atualizado." : "Salvo. Materiais descontados; filamento não.";
   };
 
-  /** "12 peça(s) no estoque da Vitrine." quando a impressão acabou de colocar peças no estoque. */
+  /** "12 peça(s) no estoque da Matriz." quando a impressão acabou de colocar peças no estoque. */
   const productionMessage = (saved: PrintDoc) => {
     if (!saved.productionMovementIds?.length) {
       return "";
     }
     const pieces = (saved.producedUnits ?? []).reduce((sum, unit) => sum + unit.quantity, 0);
 
-    return `${pieces} peça(s) no estoque da Vitrine.`;
+    return `${pieces} peça(s) no estoque da Matriz.`;
   };
 
   /** @param complete true = "Imprimi!" (dá baixa no estoque) */

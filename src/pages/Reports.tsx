@@ -19,7 +19,7 @@ import { EmptyState, FieldGrid, Kpi, Loading, Section } from "../components/comm
 import { PageHeader } from "../components/PageHeader";
 import { date, money, percent } from "../lib/format";
 import { currentMonth, monthLabel } from "../lib/sales";
-import { MOVEMENT_LABELS } from "../lib/stock";
+import { locationLabel, MOVEMENT_LABELS } from "../lib/stock";
 import type { Reports as ReportData } from "../lib/types";
 
 const STALLED_OPTIONS = [30, 60, 90, 180];
@@ -130,18 +130,18 @@ export const Reports = () => {
           <Box sx={{ mb: 2 }}>
             <FieldGrid minWidth={200}>
               <Kpi label="Faturamento no período" value={money(totals.revenue)} detail={`${totals.pieces} peça(s) vendida(s)`} />
-              <Kpi label="Lucro no período" value={money(totals.profit)} color={profitColor(totals.profit)} detail="Vitrine + encomendas" />
+              <Kpi label="Lucro no período" value={money(totals.profit)} color={profitColor(totals.profit)} detail="Pronta entrega + encomendas" />
               <Kpi label="Perdas no período" value={money(data.lossesValue)} detail={`${data.losses.length} saída(s) sem venda`} color={data.lossesValue > 0 ? "error.main" : undefined} />
               <Kpi label="Dinheiro parado" value={money(stalledValue)} detail={`${data.stalled.length} cor(es) sem vender há ${stalledDays}+ dias`} />
             </FieldGrid>
           </Box>
 
-          <Section title="Mês a mês" subtitle="Vitrine = página Vendas; encomendas = impressões vendidas que não viraram estoque.">
+          <Section title="Mês a mês" subtitle="Pronta entrega = peças do estoque e dos expositores (página Vendas); encomendas = orçamentos vendidos.">
             <SimpleTable
               head={
                 <>
                   <TableCell>Mês</TableCell>
-                  <TableCell align="right">Vitrine</TableCell>
+                  <TableCell align="right">Pronta entrega</TableCell>
                   <TableCell align="right">Encomendas</TableCell>
                   <TableCell align="right">Faturamento</TableCell>
                   <TableCell align="right">Lucro</TableCell>
@@ -162,8 +162,8 @@ export const Reports = () => {
             </SimpleTable>
           </Section>
 
-          <Section title="Mais vendidos" subtitle="Peças da Vitrine vendidas no período, por cor.">
-            {!data.bestSellers.length && <EmptyState>Nenhuma venda da Vitrine no período.</EmptyState>}
+          <Section title="Mais vendidos" subtitle="Peças de pronta entrega vendidas no período, por cor.">
+            {!data.bestSellers.length && <EmptyState>Nenhuma venda de pronta entrega no período.</EmptyState>}
             {data.bestSellers.length > 0 && (
               <SimpleTable
                 head={
@@ -244,7 +244,7 @@ export const Reports = () => {
                 >
                   {data.stockByLocation.map((row) => (
                     <TableRow key={row.locationId}>
-                      <TableCell>{row.name}</TableCell>
+                      <TableCell>{locationLabel(row)}</TableCell>
                       <TableCell align="right">{row.pieces}</TableCell>
                       <TableCell align="right" sx={{ fontWeight: 500 }}>{money(row.value)}</TableCell>
                     </TableRow>
