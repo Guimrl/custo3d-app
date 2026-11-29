@@ -3,6 +3,8 @@ import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
 import CloseIcon from "@mui/icons-material/Close";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
+import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import UnarchiveOutlinedIcon from "@mui/icons-material/UnarchiveOutlined";
 import {
   Alert,
@@ -27,15 +29,17 @@ import { EmptyState, FieldGrid } from "../components/common";
 import { useFeedback } from "../components/FeedbackProvider";
 import { FilterBar } from "../components/FilterBar";
 import { FormDialog, type FieldDef, type FormValues } from "../components/FormDialog";
+import { MovementsDialog } from "../components/MovementsDialog";
 import { PageHeader } from "../components/PageHeader";
 import { Photo, PhotoField } from "../components/Photo";
 import { RowActions } from "../components/RowActions";
 import { matches, uniqueSorted, useFilters } from "../hooks/useFilters";
 import { useResource } from "../hooks/useResource";
 import { analyzePrice } from "../lib/calc";
-import { money, percent } from "../lib/format";
+import { money, percent, today } from "../lib/format";
 import { activeVariants, consignmentPriceOf, defaultConsignmentPrice, STORE_SHARE } from "../lib/products";
-import type { ColorMode, ProductDoc, ProductVariant, Settings } from "../lib/types";
+import { totalsByVariant } from "../lib/stock";
+import type { ColorMode, ProductDoc, ProductVariant, Settings, StockBalance } from "../lib/types";
 
 const NO_COLLECTION = "Sem coleção";
 
@@ -144,6 +148,31 @@ const blankProduct = (): FormValues => ({
   description: "",
 });
 
+/** Ajuste com motivo: entrada (achei peças a mais) ou saída (achei a menos). */
+const adjustFieldsFor = (product: ProductDoc, totals: Map<string, number>): FieldDef[] => [
+  {
+    name: "variantId",
+    label: "Cor",
+    type: "select",
+    required: true,
+    options: product.variants
+      .filter((variant) => !variant.archived)
+      .map((variant) => ({ value: variant.id ?? "", label: `${variant.name} (${totals.get(variant.id ?? "") ?? 0} em estoque)` })),
+  },
+  {
+    name: "direction",
+    label: "Tipo",
+    type: "select",
+    options: [
+      { value: "in", label: "Entrada (achei peças a mais)" },
+      { value: "out", label: "Saída (achei peças a menos)" },
+    ],
+  },
+  { name: "quantity", label: "Quantidade", type: "number", suffix: "peças", required: true },
+  { name: "date", label: "Data", type: "date" },
+  { name: "reason", label: "Motivo", required: true, full: true, placeholder: "Ex.: contagem semanal, peça quebrou" },
+];
+
 const InfoRow = ({ label, value }: { label: string; value: string }) => (
   <Stack direction="row" sx={{ justifyContent: "space-between", gap: 1 }}>
     <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -169,11 +198,18 @@ const profitsOf = (values: FormValues | ProductDoc, settings: Partial<Settings>)
 
 /** Vitrine (/vitrine): o catálogo de produtos, agrupado por coleção. */
 export const Showcase = () => {
-  const [filters, setFilters] = useFilters({ search: "", collection: "", archived: false }, "filtros-vitrine");
+  const [filters, setFilters] = useFilters({ search: "", collection: "", inStock: false, archived: false }, "filtros-vitrine");
   const { items, loading, error, reload } = useResource<ProductDoc>(`/products${filters.archived ? "?all=true" : ""}`);
   const { confirm } = useFeedback();
   const [settings, setSettings] = useState<Partial<Settings>>({});
   const [editing, setEditing] = useState<FormValues | null>(null);
+  const { items: balances, reload: reloadBalances } = useResource<StockBalance>("/stock");
+  const [adjusting, setAdjusting] = useState<ProductDoc | null>(null);
+  const [movementsOf, setMovementsOf] = useState<ProductDoc | null>(null);
+
+  const totals = useMemo(() => totalsByVariant(balances), [balances]);
+  const stockOf = (product: ProductDoc) =>
+    product.variants.reduce((sum, variant) => sum + (totals.get(variant.id ?? "") ?? 0), 0);
 
   useEffect(() => {
     api
@@ -191,10 +227,11 @@ export const Showcase = () => {
 
         return (
           matches([product.name, product.collectionName, product.description, variantNames].join(" "), filters.search) &&
-          (!filters.collection || (product.collectionName || NO_COLLECTION) === filters.collection)
+          (!filters.collection || (product.collectionName || NO_COLLECTION) === filters.collection) &&
+          (!filters.inStock || product.variants.some((variant) => (totals.get(variant.id ?? "") ?? 0) > 0))
         );
       }),
-    [items, filters],
+    [items, filters, totals],
   );
 
   // Coleções em ordem alfabética; produtos sem coleção por último.
@@ -217,6 +254,11 @@ export const Showcase = () => {
       await api.post("/products", values);
     }
     await reload();
+  };
+
+  const saveAdjustment = async (values: FormValues) => {
+    await api.post("/stock/adjustments", { ...values, productId: adjusting?.id });
+    await reloadBalances();
   };
 
   const toggleArchive = async (product: ProductDoc) => {
@@ -267,12 +309,20 @@ export const Showcase = () => {
         ]}
         onSelect={(key, value) => setFilters({ [key]: value })}
         extra={
-          <Chip
-            label="Arquivados"
-            color={filters.archived ? "primary" : "default"}
-            variant={filters.archived ? "filled" : "outlined"}
-            onClick={() => setFilters({ archived: !filters.archived })}
-          />
+          <>
+            <Chip
+              label="Com estoque"
+              color={filters.inStock ? "primary" : "default"}
+              variant={filters.inStock ? "filled" : "outlined"}
+              onClick={() => setFilters({ inStock: !filters.inStock })}
+            />
+            <Chip
+              label="Arquivados"
+              color={filters.archived ? "primary" : "default"}
+              variant={filters.archived ? "filled" : "outlined"}
+              onClick={() => setFilters({ archived: !filters.archived })}
+            />
+          </>
         }
         onClear={() => setFilters(null)}
         count={visible.length}
@@ -313,6 +363,8 @@ export const Showcase = () => {
                         <RowActions
                           actions={[
                             { label: "Editar", icon: <EditOutlinedIcon fontSize="small" />, onClick: () => openEdit(product) },
+                            { label: "Ajustar estoque", icon: <TuneOutlinedIcon fontSize="small" />, onClick: () => setAdjusting(product) },
+                            { label: "Movimentos", icon: <HistoryOutlinedIcon fontSize="small" />, onClick: () => setMovementsOf(product) },
                             {
                               label: product.archived ? "Reativar" : "Arquivar",
                               icon: product.archived ? <UnarchiveOutlinedIcon fontSize="small" /> : <ArchiveOutlinedIcon fontSize="small" />,
@@ -328,11 +380,12 @@ export const Showcase = () => {
                             key={variant.id ?? variant.name}
                             size="small"
                             variant="outlined"
-                            label={variant.name}
+                            label={`${variant.name} · ${totals.get(variant.id ?? "") ?? 0}`}
                             icon={<Box sx={{ display: "flex", pl: 0.5 }}><ColorSwatch item={variant} size={12} /></Box>}
                           />
                         ))}
                       </Stack>
+                      <InfoRow label="Em estoque" value={`${stockOf(product)} peça(s)`} />
                       <InfoRow label="Custo" value={money(product.unitCost)} />
                       <InfoRow
                         label="Venda direta"
@@ -347,6 +400,20 @@ export const Showcase = () => {
           </Box>
         ))}
       </Stack>
+
+      {adjusting && (
+        <FormDialog
+          title={`Ajustar estoque: ${adjusting.name}`}
+          fields={adjustFieldsFor(adjusting, totals)}
+          initial={{ variantId: activeVariants(adjusting)[0]?.id ?? "", direction: "in", quantity: "", date: today(), reason: "" }}
+          onSubmit={saveAdjustment}
+          onClose={() => setAdjusting(null)}
+        />
+      )}
+
+      {movementsOf && (
+        <MovementsDialog product={movementsOf} onClose={() => setMovementsOf(null)} onChanged={reloadBalances} />
+      )}
 
       {editing && (
         <FormDialog

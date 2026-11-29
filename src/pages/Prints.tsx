@@ -276,6 +276,14 @@ export const Prints = () => {
                           color={isDone ? "success" : "default"}
                           variant={isDone ? "filled" : "outlined"}
                         />
+                        {print.productionMovementIds?.length ? (
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            color="primary"
+                            label={`+${(print.producedUnits ?? []).reduce((sum, unit) => sum + unit.quantity, 0)} no estoque`}
+                          />
+                        ) : null}
                         {isDone && print.deductFilament === false && (
                           <Chip size="small" variant="outlined" label="Filamento não descontado" />
                         )}

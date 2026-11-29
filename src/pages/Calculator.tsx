@@ -25,6 +25,7 @@ import { useFeedback } from "../components/FeedbackProvider";
 import { PageHeader } from "../components/PageHeader";
 import { PhotoField } from "../components/Photo";
 import { PricingPanel } from "../components/PricingPanel";
+import { ProductionSection } from "../components/ProductionSection";
 import { calculateCost, spoolPricePerGram, supplyUnitCost } from "../lib/calc";
 import { grams, money, percent, toInputDate, today } from "../lib/format";
 import type {
@@ -33,6 +34,7 @@ import type {
   PrintFilament,
   PrintInput,
   PrintSupply,
+  ProductDoc,
   Settings,
   SpoolDoc,
   SupplyDoc,
@@ -43,6 +45,7 @@ interface LoadedData {
   equipment: EquipmentDoc[];
   spools: SpoolDoc[];
   supplies: SupplyDoc[];
+  products: ProductDoc[];
 }
 
 type FormState = PrintInput & { status?: PrintDoc["status"] };
@@ -64,6 +67,8 @@ const BLANK_FORM: FormState = {
   quotedAt: "",
   soldAt: "",
   deductFilament: true,
+  productId: "",
+  producedUnits: [],
   notes: "",
 };
 
@@ -105,17 +110,20 @@ export const Calculator = () => {
   const [saving, setSaving] = useState(false);
   // Se o filamento desta impressão já saiu dos carretéis (para avisar o que muda ao salvar).
   const [filamentDeducted, setFilamentDeducted] = useState(false);
+  // Se as peças desta impressão já entraram no estoque da Vitrine.
+  const [productionRecorded, setProductionRecorded] = useState(false);
 
   useEffect(() => {
     const load = async () => {
       try {
-        const [settings, equipment, spools, supplies] = await Promise.all([
+        const [settings, equipment, spools, supplies, products] = await Promise.all([
           api.get<Settings>("/settings"),
           api.get<EquipmentDoc[]>("/equipment"),
           api.get<SpoolDoc[]>("/spools"),
           api.get<SupplyDoc[]>("/supplies"),
+          api.get<ProductDoc[]>("/products"),
         ]);
-        setData({ settings, equipment, spools, supplies });
+        setData({ settings, equipment, spools, supplies, products });
 
         if (id) {
           const print = await api.get<PrintDoc>(`/prints/${id}`);
@@ -128,7 +136,10 @@ export const Calculator = () => {
             // Impressões antigas sem data de orçamento usam a data de cadastro.
             quotedAt: toInputDate(print.quotedAt ?? print.createdAt),
             soldAt: toInputDate(print.soldAt),
+            productId: print.productId || "",
+            producedUnits: print.producedUnits ?? [],
           });
+          setProductionRecorded(Boolean(print.productionMovementIds?.length));
           setFilamentDeducted(print.stockDeducted && print.deductFilament !== false);
         } else {
           // Impressão nova: já seleciona a primeira impressora ativa; orçamento com a data de hoje.
@@ -199,6 +210,16 @@ export const Calculator = () => {
     return deductFilament ? "Salvo e estoque atualizado." : "Salvo. Materiais descontados; filamento não.";
   };
 
+  /** "12 peça(s) no estoque da Vitrine." quando a impressão acabou de colocar peças no estoque. */
+  const productionMessage = (saved: PrintDoc) => {
+    if (!saved.productionMovementIds?.length) {
+      return "";
+    }
+    const pieces = (saved.producedUnits ?? []).reduce((sum, unit) => sum + unit.quantity, 0);
+
+    return `${pieces} peça(s) no estoque da Vitrine.`;
+  };
+
   /** @param complete true = "Imprimi!" (dá baixa no estoque) */
   const save = async (complete: boolean) => {
     if (!form.name.trim()) {
@@ -214,6 +235,7 @@ export const Calculator = () => {
         status: complete || isDone ? "concluida" : "orcamento",
         // Data de venda vazia = ainda não vendido (null limpa uma venda marcada antes).
         soldAt: form.soldAt || null,
+        productId: form.productId || null,
       };
       const saved = id
         ? await api.put<PrintDoc>(`/prints/${id}`, body)
@@ -222,8 +244,9 @@ export const Calculator = () => {
       setError("");
       setForm((current) => ({ ...current, status: saved.status }));
       setFilamentDeducted(saved.stockDeducted && saved.deductFilament !== false);
+      setProductionRecorded(Boolean(saved.productionMovementIds?.length));
       notify(
-        [stockMessage(complete), ...(saved.warnings ?? [])].join(" "),
+        [stockMessage(complete), productionMessage(saved), ...(saved.warnings ?? [])].filter(Boolean).join(" "),
         saved.warnings?.length ? "warning" : "success",
       );
 
@@ -321,6 +344,17 @@ export const Calculator = () => {
               />
             </FieldGrid>
           </Section>
+
+          <ProductionSection
+            products={data.products}
+            productId={form.productId}
+            producedUnits={form.producedUnits ?? []}
+            lotQuantity={Number(form.quantity) || 1}
+            totalCost={result.totalCost}
+            isDone={isDone}
+            recorded={productionRecorded}
+            onChange={(productId, producedUnits) => setForm((current) => ({ ...current, productId, producedUnits }))}
+          />
 
           <Section title="Máquina e tempo">
             {!printers.length && (
