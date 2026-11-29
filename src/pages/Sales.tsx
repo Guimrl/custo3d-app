@@ -51,7 +51,7 @@ const SaleDetail = ({ sale, onClose }: { sale: SaleDoc; onClose: () => void }) =
         </Alert>
       )}
       <Typography variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
-        {[sale.customer, sale.paymentMethod ? PAYMENT_LABELS[sale.paymentMethod] : "", sale.userName ? `registrada por ${sale.userName}` : ""]
+        {[sale.displayName ? `Contagem de ${sale.displayName}` : "", sale.customer, sale.paymentMethod ? PAYMENT_LABELS[sale.paymentMethod] : "", sale.userName ? `registrada por ${sale.userName}` : ""]
           .filter(Boolean)
           .join(" · ")}
       </Typography>
@@ -240,6 +240,7 @@ export const Sales = () => {
                     <TableCell sx={struck}>{date(sale.date)}</TableCell>
                     <TableCell sx={{ ...struck, maxWidth: 320 }}>
                       {itemsSummary(sale)}
+                      {sale.displayName && <Chip size="small" variant="outlined" label={sale.channel === "consignment" ? `Consignado · ${sale.displayName}` : sale.displayName} sx={{ ml: 1 }} />}
                       {cancelled && <Chip size="small" color="error" variant="outlined" label="Cancelada" sx={{ ml: 1 }} />}
                     </TableCell>
                     <TableCell sx={struck}>{sale.customer || "—"}</TableCell>

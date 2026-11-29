@@ -21,7 +21,7 @@ import { api, errorMessage } from "../api";
 import { useResource } from "../hooks/useResource";
 import { date, money } from "../lib/format";
 import { MOVEMENT_LABELS, signedQuantity } from "../lib/stock";
-import type { ProductDoc, StockMovementDoc } from "../lib/types";
+import type { LocationDoc, ProductDoc, StockMovementDoc } from "../lib/types";
 import { useFeedback } from "./FeedbackProvider";
 
 interface MovementsDialogProps {
@@ -32,7 +32,7 @@ interface MovementsDialogProps {
 }
 
 /** O que gerou o movimento, em texto: motivo, impressão ou estorno. */
-const describe = (movement: StockMovementDoc) => {
+const describe = (movement: StockMovementDoc, nameOf: (id?: string | null) => string) => {
   if (movement.reversalOf) {
     return `Estorno${movement.reason ? `: ${movement.reason}` : ""}`;
   }
@@ -42,6 +42,11 @@ const describe = (movement: StockMovementDoc) => {
   if (movement.origin.kind === "sale" && movement.type === "sale") {
     return "Venda";
   }
+  if (movement.origin.kind === "display") {
+    const route = `${nameOf(movement.fromLocationId) || "Entrada"} → ${nameOf(movement.toLocationId) || "Saída"}`;
+
+    return movement.reason ? `${route} (${movement.reason})` : route;
+  }
 
   return movement.reason ?? "";
 };
@@ -49,7 +54,9 @@ const describe = (movement: StockMovementDoc) => {
 /** Histórico de movimentos do produto, com estorno dos ajustes manuais. */
 export const MovementsDialog = ({ product, onClose, onChanged }: MovementsDialogProps) => {
   const { items, loading, error, reload } = useResource<StockMovementDoc>(`/stock/movements?productId=${product.id}`);
+  const { items: locations } = useResource<LocationDoc>("/locations");
   const { confirm, notify } = useFeedback();
+  const nameOf = (id?: string | null) => (id ? (locations.find((location) => location.id === id)?.name ?? "") : "");
   const [busy, setBusy] = useState(false);
 
   const reverse = async (movement: StockMovementDoc) => {
@@ -112,7 +119,7 @@ export const MovementsDialog = ({ product, onClose, onChanged }: MovementsDialog
                       </TableCell>
                       <TableCell align="right">{money(movement.unitCost)}</TableCell>
                       <TableCell>
-                        {describe(movement)}
+                        {describe(movement, nameOf)}
                         {movement.reversedById && " (estornado)"}
                         {movement.userName && (
                           <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>

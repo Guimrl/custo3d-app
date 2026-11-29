@@ -1,3 +1,6 @@
+import AssessmentOutlinedIcon from "@mui/icons-material/AssessmentOutlined";
+import HandshakeOutlinedIcon from "@mui/icons-material/HandshakeOutlined";
+import ViewModuleOutlinedIcon from "@mui/icons-material/ViewModuleOutlined";
 import CalculateOutlinedIcon from "@mui/icons-material/CalculateOutlined";
 import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
 import LogoutIcon from "@mui/icons-material/Logout";
@@ -35,9 +38,12 @@ import { ThemeToggle } from "./components/ThemeToggle";
 import { Brands } from "./pages/Brands";
 import { Calculator } from "./pages/Calculator";
 import { Dashboard } from "./pages/Dashboard";
+import { Displays } from "./pages/Displays";
 import { Equipment } from "./pages/Equipment";
 import { Login } from "./pages/Login";
+import { Partners } from "./pages/Partners";
 import { Prints } from "./pages/Prints";
+import { Reports } from "./pages/Reports";
 import { Sales } from "./pages/Sales";
 import { Settings } from "./pages/Settings";
 import { Showcase } from "./pages/Showcase";
@@ -58,12 +64,15 @@ const PAGES: Page[] = [
   { path: "/", label: "Painel", icon: <SpaceDashboardOutlinedIcon />, element: <Dashboard /> },
   { path: "/vitrine", label: "Vitrine", icon: <StorefrontOutlinedIcon />, element: <Showcase /> },
   { path: "/vendas", label: "Vendas", icon: <PointOfSaleOutlinedIcon />, element: <Sales /> },
+  { path: "/expositores", label: "Expositores", icon: <ViewModuleOutlinedIcon />, element: <Displays /> },
+  { path: "/parceiros", label: "Parceiros", icon: <HandshakeOutlinedIcon />, element: <Partners /> },
   { path: "/calcular", label: "Nova impressão", icon: <CalculateOutlinedIcon />, element: <Calculator /> },
   { path: "/impressoes", label: "Impressões", icon: <ReceiptLongOutlinedIcon />, element: <Prints /> },
   { path: "/carreteis", label: "Carretéis", icon: <WidgetsOutlinedIcon />, element: <Spools /> },
   { path: "/marcas", label: "Marcas", icon: <SellOutlinedIcon />, element: <Brands /> },
   { path: "/materiais", label: "Outros materiais", icon: <Inventory2OutlinedIcon />, element: <Supplies /> },
   { path: "/equipamentos", label: "Equipamentos", icon: <PrintOutlinedIcon />, element: <Equipment /> },
+  { path: "/relatorios", label: "Relatórios", icon: <AssessmentOutlinedIcon />, element: <Reports /> },
   { path: "/configuracoes", label: "Configurações", icon: <SettingsOutlinedIcon />, element: <Settings /> },
 ];
 
