@@ -4,42 +4,19 @@ import {
   Box,
   Button,
   Link,
-  Paper,
   Stack,
+  TextField,
   Typography,
 } from "@mui/material";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import { api, errorMessage } from "../api";
 import { colorsOf, ColorSwatch } from "../components/ColorSwatch";
-import { EmptyState, FieldGrid, Loading, Section, StockBar } from "../components/common";
+import { EmptyState, FieldGrid, Kpi, Loading, Section, StockBar } from "../components/common";
 import { PageHeader } from "../components/PageHeader";
 import { decimal, grams, money } from "../lib/format";
+import { currentMonth, monthLabel } from "../lib/sales";
 import type { Summary } from "../lib/types";
-
-const Kpi = ({
-  label,
-  value,
-  detail,
-  color,
-}: {
-  label: string;
-  value: string;
-  detail: string;
-  color?: string;
-}) => (
-  <Paper sx={{ p: 2.5 }}>
-    <Typography variant="body2" sx={{ color: "text.secondary" }}>
-      {label}
-    </Typography>
-    <Typography variant="h5" sx={{ my: 0.5, color }}>
-      {value}
-    </Typography>
-    <Typography variant="caption" sx={{ color: "text.secondary" }}>
-      {detail}
-    </Typography>
-  </Paper>
-);
 
 const LowStockItem = ({
   leading,
@@ -80,13 +57,14 @@ const LowStockItem = ({
 export const Dashboard = () => {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState("");
+  const [month, setMonth] = useState(currentMonth());
 
   useEffect(() => {
     api
-      .get<Summary>("/summary")
+      .get<Summary>(`/summary?month=${month}`)
       .then(setSummary)
       .catch((caught) => setError(errorMessage(caught)));
-  }, []);
+  }, [month]);
 
   if (error) {
     return (
@@ -107,13 +85,56 @@ export const Dashboard = () => {
     <>
       <PageHeader
         title="Painel"
-        subtitle="Visão geral do estoque e das vendas."
+        subtitle="Resumo do mês e do estoque."
         actions={
           <Button variant="contained" startIcon={<AddIcon />} component={RouterLink} to="/calcular">
             Nova impressão
           </Button>
         }
       />
+
+      <Stack direction="row" spacing={2} sx={{ mb: 2, alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
+        <TextField
+          label="Mês"
+          type="month"
+          size="small"
+          value={month}
+          onChange={(event) => setMonth(event.target.value || currentMonth())}
+          slotProps={{ inputLabel: { shrink: true } }}
+        />
+        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+          {monthLabel(summary.month)}
+        </Typography>
+        <Link component={RouterLink} to={`/vendas?mes=${summary.month}`} variant="body2">
+          Ver as vendas do mês
+        </Link>
+      </Stack>
+
+      <Box sx={{ mb: 2 }}>
+        <FieldGrid minWidth={220}>
+          <Kpi
+            label="Faturamento"
+            value={money(summary.revenue)}
+            detail={`Vitrine ${money(summary.sales.revenue)} · encomendas ${money(summary.orders.revenue)}`}
+          />
+          <Kpi
+            label="Lucro"
+            value={money(summary.profit)}
+            detail={`Vitrine ${money(summary.sales.profit)} · encomendas ${money(summary.orders.profit)}`}
+            color={summary.profit < 0 ? "error.main" : "success.main"}
+          />
+          <Kpi
+            label="Peças vendidas"
+            value={String(summary.piecesSold)}
+            detail={`${summary.sales.count} venda(s) na Vitrine · ${summary.orders.count} encomenda(s)`}
+          />
+          <Kpi
+            label="Estoque pronto"
+            value={`${summary.readyStock.pieces} peça(s)`}
+            detail={`${money(summary.readyStock.value)} em custo`}
+          />
+        </FieldGrid>
+      </Box>
 
       <Box sx={{ mb: 3 }}>
         <FieldGrid minWidth={220}>
@@ -124,15 +145,9 @@ export const Dashboard = () => {
           />
           <Kpi label="Outros materiais" value={money(summary.suppliesValue)} detail="valor em estoque" />
           <Kpi
-            label="Impressões feitas"
+            label="Impressões concluídas"
             value={String(summary.printsDone)}
             detail={`${decimal(summary.printHours, 1)} h · ${grams(summary.gramsUsed)}`}
-          />
-          <Kpi
-            label="Lucro das vendas"
-            value={money(summary.profit)}
-            detail={`${summary.printsSold ?? 0} vendidas · ${money(summary.revenue)} · custo ${money(summary.cost)}`}
-            color={summary.profit < 0 ? "error.main" : "success.main"}
           />
         </FieldGrid>
       </Box>

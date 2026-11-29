@@ -12,6 +12,23 @@ import {
 } from "@mui/material";
 import type { ReactNode } from "react";
 
+/** Número de destaque (Painel, Vendas): rótulo, valor e uma linha de detalhe. */
+export const Kpi = ({ label, value, detail, color }: { label: string; value: string; detail?: ReactNode; color?: string }) => (
+  <Paper sx={{ p: 2.5 }}>
+    <Typography variant="body2" sx={{ color: "text.secondary" }}>
+      {label}
+    </Typography>
+    <Typography variant="h5" sx={{ my: 0.5, color }}>
+      {value}
+    </Typography>
+    {detail && (
+      <Typography variant="caption" sx={{ color: "text.secondary" }}>
+        {detail}
+      </Typography>
+    )}
+  </Paper>
+);
+
 /** Mensagem de lista vazia. */
 export const EmptyState = ({ children }: { children: ReactNode }) => (
   <Stack

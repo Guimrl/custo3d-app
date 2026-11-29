@@ -149,6 +149,8 @@ interface FormDialogProps {
   onClose: () => void;
   /** Conteúdo extra abaixo dos campos, com acesso aos valores (ex.: prévia de custo). */
   children?: (values: FormValues) => ReactNode;
+  /** Texto do botão de confirmar (padrão: "Salvar"). */
+  submitLabel?: string;
 }
 
 /** Formulário montado a partir de `fields`, num diálogo com Cancelar/Salvar. */
@@ -159,6 +161,7 @@ export const FormDialog = ({
   onSubmit,
   onClose,
   children,
+  submitLabel = "Salvar",
 }: FormDialogProps) => {
   const [values, setValues] = useState<FormValues>(initial);
   const [saving, setSaving] = useState(false);
@@ -210,7 +213,7 @@ export const FormDialog = ({
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onClose}>Cancelar</Button>
         <Button type="submit" variant="contained" disabled={saving}>
-          {saving ? "Salvando…" : "Salvar"}
+          {saving ? "Salvando…" : submitLabel}
         </Button>
       </DialogActions>
     </Dialog>

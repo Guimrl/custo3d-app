@@ -140,6 +140,146 @@ export interface Product {
 }
 export type ProductDoc = Product & DbFields;
 
+// Estoque de peças prontas
+/** Unidade (filial; a Matriz é a principal), Em análise, expositor de um parceiro ou marketplace. */
+export type LocationType = "unit" | "review" | "consignment" | "marketplace";
+
+export interface Location {
+  name: string;
+  type: LocationType;
+  /** A unidade matriz: recebe a produção e os ajustes. */
+  main?: boolean;
+  partnerId?: string | null;
+}
+export type LocationDoc = Location & DbFields;
+
+export type MovementType = "production" | "transfer" | "sale" | "return" | "loss" | "adjustment";
+
+/** Operação que gerou o movimento. */
+export type MovementOriginKind = "print" | "manual" | "sale" | "visit" | "review";
+
+/** Entrada, saída ou transferência de peças. O saldo é a soma dos movimentos. */
+export interface StockMovement {
+  date: string;
+  type: MovementType;
+  productId: string;
+  variantId: string;
+  productName: string;
+  variantName: string;
+  /** Sempre positiva; a direção vem da origem e do destino. */
+  quantity: number;
+  fromLocationId?: string | null;
+  toLocationId?: string | null;
+  /** Custo por peça congelado no movimento. */
+  unitCost: number;
+  /** Obrigatório em ajuste e perda. */
+  reason?: string;
+  origin: { kind: MovementOriginKind; id?: string | null };
+  /** Este movimento desfaz aquele (estorno). */
+  reversalOf?: string | null;
+  userName?: string;
+}
+export type StockMovementDoc = StockMovement & DbFields & {
+  /** Preenchido na listagem quando o movimento já foi estornado. */
+  reversedById?: string | null;
+};
+
+/** Saldo de uma cor num local. */
+export interface StockBalance {
+  productId: string;
+  variantId: string;
+  locationId: string;
+  quantity: number;
+}
+
+/** Peças boas de uma cor que saíram de uma impressão. */
+export interface ProducedUnit {
+  variantId: string;
+  quantity: number;
+}
+
+// Vendas da Vitrine
+/** Venda direta agora; consignação (fase C) e marketplace (fase E) depois. */
+export type SaleChannel = "direct" | "consignment" | "marketplace";
+
+/** Venda não é apagada: cancelada fica no histórico, riscada. */
+export type SaleStatus = "registered" | "cancelled";
+
+export type PaymentMethod = "pix" | "cash" | "card" | "other";
+
+/** Um produto e cor da venda, com os valores congelados no dia. */
+export interface SaleItem {
+  productId: string;
+  variantId: string;
+  productName: string;
+  variantName: string;
+  quantity: number;
+  unitPrice: number;
+  /** Desconto da venda rateado neste item. */
+  discount: number;
+  /** Taxas da venda rateadas neste item. */
+  fee: number;
+  unitCost: number;
+  /** Quantidade × preço − desconto. */
+  revenue: number;
+  profit: number;
+  movementId: string;
+}
+
+export interface SaleFee {
+  name: string;
+  amount: number;
+}
+
+export interface Sale {
+  date: string;
+  channel: SaleChannel;
+  status: SaleStatus;
+  customer?: string;
+  paymentMethod?: PaymentMethod | null;
+  locationId: string;
+  items: SaleItem[];
+  fees: SaleFee[];
+  subtotal: number;
+  discount: number;
+  /** Itens − desconto: o que o cliente pagou. */
+  total: number;
+  feeTotal: number;
+  /** Total − taxas: o que fica para nós. */
+  received: number;
+  cost: number;
+  profit: number;
+  pieces: number;
+  adjustmentMovementIds: string[];
+  cancelledAt?: string | null;
+  cancelReason?: string;
+  notes?: string;
+  userName?: string;
+}
+export type SaleDoc = Sale & DbFields;
+
+/** O que o front manda para registrar uma venda. */
+export interface SaleInput {
+  date?: string;
+  customer?: string;
+  paymentMethod?: PaymentMethod | null;
+  items: { productId: string; variantId: string; quantity: number; unitPrice: number }[];
+  discount?: number;
+  fees?: SaleFee[];
+  notes?: string;
+  /** Vender mesmo sem estoque: grava antes um ajuste de entrada com motivo. */
+  confirmMissingStock?: boolean;
+  missingStockReason?: string;
+}
+
+/** Peças que faltam no estoque para a venda (resposta 409). */
+export interface MissingStock {
+  productName: string;
+  variantName: string;
+  available: number;
+  needed: number;
+}
+
 // Outros materiais
 /**
  * Qualquer coisa que entra na peça além do filamento: argola de chaveiro, ímã,
@@ -229,6 +369,10 @@ export interface PrintInput {
    * depois da pesagem semanal). Os outros materiais continuam sendo descontados.
    */
   deductFilament?: boolean;
+  /** Produto do catálogo que esta impressão produz (entra no estoque ao concluir). */
+  productId?: string | null;
+  /** Peças boas por cor; o custo de cada uma é o total do lote ÷ peças. */
+  producedUnits?: ProducedUnit[];
   notes?: string;
 }
 
@@ -236,6 +380,8 @@ export interface PrintDoc extends PrintInput, DbFields {
   status: PrintStatus;
   /** true quando o material já foi descontado do estoque. */
   stockDeducted: boolean;
+  /** Movimentos de produção gravados ao concluir (vazio = nada no estoque de peças). */
+  productionMovementIds?: string[];
   result: CostResult;
   /** Avisos devolvidos pela API ao dar baixa (ex.: carretel ficou zerado). */
   warnings?: string[];
@@ -323,6 +469,16 @@ export interface BundleResult {
 }
 
 /** Resumo exibido no Painel (rota GET /api/summary). */
+/** Vendas de um mês (sem as canceladas). */
+export interface SalesBlock {
+  count: number;
+  pieces: number;
+  revenue: number;
+  cost: number;
+  profit: number;
+  fees?: number;
+}
+
 export interface Summary {
   spoolCount: number;
   filamentGrams: number;
@@ -331,11 +487,18 @@ export interface Summary {
   lowSpools: SpoolDoc[];
   lowSupplies: SupplyDoc[];
   printsDone: number;
-  /** Impressões com data de venda. */
-  printsSold: number;
   printHours: number;
   gramsUsed: number;
+  /** Mês das somas de venda ("2026-11"). */
+  month: string;
+  /** Vendas da Vitrine (iguais à página Vendas). */
+  sales: SalesBlock;
+  /** Encomendas: impressões com data de venda e sem produto da Vitrine. */
+  orders: SalesBlock;
+  /** Vitrine + encomendas. */
   revenue: number;
-  cost: number;
   profit: number;
+  piecesSold: number;
+  /** Peças prontas em todos os locais, pelo custo médio. */
+  readyStock: { pieces: number; value: number };
 }
