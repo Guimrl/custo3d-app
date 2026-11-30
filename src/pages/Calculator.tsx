@@ -19,7 +19,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, errorMessage } from "../api";
-import { ColorSwatch } from "../components/ColorSwatch";
+import { colorsOf, ColorSwatch } from "../components/ColorSwatch";
 import { FieldGrid, Loading, NumberField, Section, TimeField } from "../components/common";
 import { useFeedback } from "../components/FeedbackProvider";
 import { PageHeader } from "../components/PageHeader";
@@ -30,6 +30,7 @@ import { calculateCost, spoolPricePerGram, supplyUnitCost } from "../lib/calc";
 import { followLotQuantity } from "../lib/products";
 import { grams, money, percent, toInputDate, today } from "../lib/format";
 import type {
+  CostSheet,
   EquipmentDoc,
   PrintDoc,
   PrintFilament,
@@ -97,12 +98,42 @@ const LineCost = ({ value }: { value: number }) => (
   </Typography>
 );
 
+/** O que a conta de custo devolve para o cadastro do produto. */
+export interface ProductCostResult {
+  name: string;
+  /** Custo por peça (lote ÷ peças, com a margem de falha). */
+  unitCost: number;
+  /** Preço escolhido no painel de preços ('' = não escolheu). */
+  salePrice: number | "";
+  /** Cores dos carretéis usados, para as cores do produto. */
+  colors: string[];
+  photoUrl?: string;
+  /** Dados e resultado da conta, para guardar no produto. */
+  sheet: CostSheet;
+}
+
+interface CalculatorProps {
+  /**
+   * Só a conta, para o cadastro do produto: não grava impressão nem mexe no
+   * estoque; "Usar no produto" devolve o resultado.
+   */
+  costOnly?: {
+    initialName?: string;
+    /** Ficha guardada no produto: a conta abre com os mesmos dados. */
+    initialSheet?: CostSheet | null;
+    onUse: (result: ProductCostResult) => void;
+    onCancel: () => void;
+  };
+}
+
 /**
- * Nova impressão / editar impressão (/calcular e /calcular/:id).
+ * Nova impressão / editar impressão (/calcular e /calcular/:id), ou só a
+ * conta de custo dentro do cadastro do produto (`costOnly`).
  * O custo é recalculado localmente a cada alteração; salvar envia só ids e quantidades.
  */
-export const Calculator = () => {
-  const { id } = useParams();
+export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
+  const params = useParams();
+  const id = costOnly ? undefined : params.id;
   const navigate = useNavigate();
   const { notify } = useFeedback();
   const [data, setData] = useState<LoadedData | null>(null);
@@ -145,7 +176,24 @@ export const Calculator = () => {
         } else {
           // Impressão nova: já seleciona a primeira impressora ativa; orçamento com a data de hoje.
           const printer = equipment.find((item) => item.type === "printer" && item.active !== false);
-          setForm({ ...BLANK_FORM, printerId: printer?.id || "", quotedAt: today() });
+          const sheet = costOnly?.initialSheet;
+          setForm({
+            ...BLANK_FORM,
+            name: costOnly?.initialName ?? "",
+            printerId: printer?.id || "",
+            quotedAt: today(),
+            ...(sheet && {
+              quantity: sheet.quantity,
+              printerId: sheet.printerId ?? "",
+              dryerId: sheet.dryerId ?? "",
+              printHours: sheet.printHours,
+              dryHours: sheet.dryHours,
+              laborMinutes: sheet.laborMinutes,
+              extraCost: sheet.extraCost,
+              filaments: sheet.filaments.map((filament) => ({ spoolId: filament.spoolId ?? "", label: filament.label, grams: filament.grams, pricePerGram: filament.pricePerGram })),
+              supplies: sheet.supplies.map((usedSupply) => ({ supplyId: usedSupply.supplyId ?? "", label: usedSupply.label, qty: usedSupply.qty, unit: usedSupply.unit, unitCost: usedSupply.unitCost })),
+            }),
+          });
         }
         setError("");
       } catch (caught) {
@@ -154,6 +202,8 @@ export const Calculator = () => {
     };
 
     load();
+    // costOnly.initialName só vale na abertura.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   const result = useMemo(() => {
@@ -284,28 +334,105 @@ export const Calculator = () => {
 
   const costLines = result.breakdown.filter((line) => line.value > 0);
 
+  /** Devolve a conta para o produto: custo por peça, preço, cores dos carretéis e foto. */
+  const applyToProduct = () => {
+    if (!costOnly) {
+      return;
+    }
+    const colors = [...new Set(form.filaments.flatMap((filament) => {
+      const spool = findById(data.spools, filament.spoolId);
+
+      return spool && Number(filament.grams) > 0 ? [colorsOf(spool)[0]] : [];
+    }))];
+    const printer = findById(data.equipment, form.printerId);
+    const dryer = form.dryerId ? findById(data.equipment, form.dryerId) : undefined;
+    const sheet: CostSheet = {
+      calculatedAt: new Date().toISOString(),
+      quantity: Number(form.quantity) || 1,
+      printerId: printer?.id,
+      printerName: printer?.name,
+      dryerId: dryer?.id,
+      dryerName: dryer?.name,
+      printHours: Number(form.printHours) || 0,
+      dryHours: dryer ? Number(form.dryHours) || 0 : 0,
+      laborMinutes: Number(form.laborMinutes) || 0,
+      extraCost: Number(form.extraCost) || 0,
+      filaments: form.filaments
+        .filter((filament) => Number(filament.grams) > 0)
+        .map((filament) => {
+          const spool = findById(data.spools, filament.spoolId);
+
+          return {
+            spoolId: spool?.id ?? filament.spoolId ?? undefined,
+            label: spool ? [spool.material, spool.materialType, spool.color, spool.brand].filter(Boolean).join(" ") : filament.label || "Carretel removido",
+            colors: spool ? colorsOf(spool) : undefined,
+            grams: Number(filament.grams),
+            pricePerGram: spool ? spoolPricePerGram(spool) : filament.pricePerGram || 0,
+          };
+        }),
+      supplies: form.supplies
+        .filter((usedSupply) => Number(usedSupply.qty) > 0)
+        .map((usedSupply) => {
+          const supply = findById(data.supplies, usedSupply.supplyId);
+
+          return {
+            supplyId: supply?.id ?? usedSupply.supplyId ?? undefined,
+            label: supply?.name ?? usedSupply.label ?? "Material removido",
+            qty: Number(usedSupply.qty),
+            unit: supply?.unit ?? usedSupply.unit ?? "un",
+            unitCost: supply ? supplyUnitCost(supply) : usedSupply.unitCost || 0,
+          };
+        }),
+      breakdown: result.breakdown.filter((line) => line.value > 0),
+      totalCost: result.totalCost,
+      unitCost: result.unitCost,
+      filamentGrams: result.filamentGrams,
+      energyKwh: result.energyKwh,
+      failureRatePct: Number(data.settings.failureRatePct) || 0,
+    };
+    costOnly.onUse({
+      name: form.name,
+      unitCost: result.unitCost,
+      salePrice: form.salePrice ?? "",
+      colors,
+      photoUrl: form.photoUrl,
+      sheet,
+    });
+  };
+
   return (
     <>
       <PageHeader
-        title={id ? form.name || "Impressão" : "Nova impressão"}
+        title={costOnly ? "Calcular custo do produto" : id ? form.name || "Impressão" : "Nova impressão"}
         subtitle={
-          isDone
-            ? deductFilament
-              ? "Impressa: estoque já descontado (editar recalcula a baixa)."
-              : "Impressa: materiais descontados; o filamento não saiu dos carretéis."
-            : "Preencha os dados; o custo é calculado na hora."
+          costOnly
+            ? "Preencha como uma impressão do lote. Nada é gravado e o estoque não muda: o custo por peça e o preço voltam para o produto."
+            : isDone
+              ? deductFilament
+                ? "Impressa: estoque já descontado (editar recalcula a baixa)."
+                : "Impressa: materiais descontados; o filamento não saiu dos carretéis."
+              : "Preencha os dados; o custo é calculado na hora."
         }
         actions={
-          <>
-            <Button variant="outlined" disabled={saving} onClick={() => save(false)}>
-              {isDone ? "Salvar alterações" : "Salvar orçamento"}
-            </Button>
-            {!isDone && (
-              <Button variant="contained" startIcon={<CheckIcon />} disabled={saving} onClick={() => save(true)}>
-                Imprimi! Dar baixa
+          costOnly ? (
+            <>
+              <Button onClick={costOnly.onCancel}>Cancelar</Button>
+              <Button variant="contained" startIcon={<CheckIcon />} onClick={applyToProduct} disabled={!result.unitCost}>
+                Usar no produto
               </Button>
-            )}
-          </>
+            </>
+          ) : (
+            <>
+              <Button variant="outlined" disabled={saving} onClick={() => save(false)}>
+                {isDone ? "Salvar alterações" : "Salvar orçamento"}
+              </Button>
+              {!isDone && (
+                <Button variant="contained" startIcon={<CheckIcon />} disabled={saving} onClick={() => save(true)}>
+                Imprimi! Dar baixa
+                </Button>
+              )}
+            </>
+          )
         }
       />
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -328,11 +455,13 @@ export const Calculator = () => {
                 placeholder="Ex.: Chaveiro logo"
                 required
               />
-              <TextField
-                label="Cliente (opcional)"
-                value={form.customer ?? ""}
-                onChange={(event) => setField("customer", event.target.value)}
-              />
+              {!costOnly && (
+                <TextField
+                  label="Cliente (opcional)"
+                  value={form.customer ?? ""}
+                  onChange={(event) => setField("customer", event.target.value)}
+                />
+              )}
               <NumberField
                 label="Peças neste lote"
                 step={1}
@@ -341,34 +470,40 @@ export const Calculator = () => {
                 onChange={(value) => changeLotQuantity(Number(value) || 0)}
                 helperText="Quantas peças saem desta impressão"
               />
-              <TextField
-                type="date"
-                label="Data do orçamento"
-                value={form.quotedAt ?? ""}
-                onChange={(event) => setField("quotedAt", event.target.value)}
-                slotProps={{ inputLabel: { shrink: true } }}
-              />
-              <TextField
-                type="date"
-                label="Data da venda"
-                value={form.soldAt ?? ""}
-                onChange={(event) => setField("soldAt", event.target.value)}
-                helperText="Deixe vazio enquanto não vender"
-                slotProps={{ inputLabel: { shrink: true } }}
-              />
+              {!costOnly && (
+                <>
+                  <TextField
+                    type="date"
+                    label="Data do orçamento"
+                    value={form.quotedAt ?? ""}
+                    onChange={(event) => setField("quotedAt", event.target.value)}
+                    slotProps={{ inputLabel: { shrink: true } }}
+                  />
+                  <TextField
+                    type="date"
+                    label="Data da venda"
+                    value={form.soldAt ?? ""}
+                    onChange={(event) => setField("soldAt", event.target.value)}
+                    helperText="Deixe vazio enquanto não vender"
+                    slotProps={{ inputLabel: { shrink: true } }}
+                  />
+                </>
+              )}
             </FieldGrid>
           </Section>
 
-          <ProductionSection
-            products={data.products}
-            productId={form.productId}
-            producedUnits={form.producedUnits ?? []}
-            lotQuantity={Number(form.quantity) || 1}
-            totalCost={result.totalCost}
-            isDone={isDone}
-            recorded={productionRecorded}
-            onChange={(productId, producedUnits) => setForm((current) => ({ ...current, productId, producedUnits }))}
-          />
+          {!costOnly && (
+            <ProductionSection
+              products={data.products}
+              productId={form.productId}
+              producedUnits={form.producedUnits ?? []}
+              lotQuantity={Number(form.quantity) || 1}
+              totalCost={result.totalCost}
+              isDone={isDone}
+              recorded={productionRecorded}
+              onChange={(productId, producedUnits) => setForm((current) => ({ ...current, productId, producedUnits }))}
+            />
+          )}
 
           <Section title="Máquina e tempo">
             {!printers.length && (
@@ -433,7 +568,7 @@ export const Calculator = () => {
             {form.filaments.map((filament, index) => {
               const spool = findById(data.spools, filament.spoolId);
               const pricePerGram = spool ? spoolPricePerGram(spool) : filament.pricePerGram || 0;
-              const isOverStock = deductFilament && spool !== undefined && Number(filament.grams) > spool.remainingGrams;
+              const isOverStock = !costOnly && deductFilament && spool !== undefined && Number(filament.grams) > spool.remainingGrams;
 
               return (
                 <Box key={index}>
@@ -482,19 +617,23 @@ export const Calculator = () => {
                 </Box>
               );
             })}
-            <FormControlLabel
-              control={<Checkbox checked={deductFilament} onChange={(event) => setField("deductFilament", event.target.checked)} />}
-              label="Descontar filamento dos carretéis ao dar baixa"
-            />
-            <Typography variant="caption" sx={{ display: "block", color: isDone && deductFilament !== filamentDeducted ? "warning.main" : "text.secondary" }}>
-              {isDone && filamentDeducted && !deductFilament
-                ? "Esta impressão já descontou o filamento: ao salvar, os gramas voltam para os carretéis."
-                : isDone && !filamentDeducted && deductFilament
-                  ? "Ao salvar, os gramas serão descontados dos carretéis."
-                  : deductFilament
-                    ? "Desmarque se você já pesou os carretéis depois desta impressão."
-                    : "Os gramas entram no custo, mas não saem dos carretéis. Os outros materiais continuam sendo descontados."}
-            </Typography>
+            {!costOnly && (
+              <>
+                <FormControlLabel
+                  control={<Checkbox checked={deductFilament} onChange={(event) => setField("deductFilament", event.target.checked)} />}
+                  label="Descontar filamento dos carretéis ao dar baixa"
+                />
+                <Typography variant="caption" sx={{ display: "block", color: isDone && deductFilament !== filamentDeducted ? "warning.main" : "text.secondary" }}>
+                  {isDone && filamentDeducted && !deductFilament
+                    ? "Esta impressão já descontou o filamento: ao salvar, os gramas voltam para os carretéis."
+                    : isDone && !filamentDeducted && deductFilament
+                      ? "Ao salvar, os gramas serão descontados dos carretéis."
+                      : deductFilament
+                        ? "Desmarque se você já pesou os carretéis depois desta impressão."
+                        : "Os gramas entram no custo, mas não saem dos carretéis. Os outros materiais continuam sendo descontados."}
+                </Typography>
+              </>
+            )}
           </Section>
 
           <Section
@@ -557,14 +696,16 @@ export const Calculator = () => {
             <PhotoField value={form.photoUrl} onChange={(url) => setField("photoUrl", url)} />
           </Section>
 
-          <Section title="Observações">
-            <TextField
-              multiline
-              minRows={3}
-              value={form.notes ?? ""}
-              onChange={(event) => setField("notes", event.target.value)}
-            />
-          </Section>
+          {!costOnly && (
+            <Section title="Observações">
+              <TextField
+                multiline
+                minRows={3}
+                value={form.notes ?? ""}
+                onChange={(event) => setField("notes", event.target.value)}
+              />
+            </Section>
+          )}
         </Box>
 
         <Paper sx={{ p: 2.5, position: { lg: "sticky" }, top: { lg: 88 } }}>

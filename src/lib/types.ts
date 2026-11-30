@@ -131,6 +131,8 @@ export interface Product {
   suggestedPrice: number;
   /** Repasse padrão por peça na consignação (R$). Padrão: 70% do preço. */
   consignmentPrice: number;
+  /** Como o custo por peça foi calculado (botão "Calcular" do cadastro). */
+  costSheet?: CostSheet | null;
   /** Impressão de onde o produto foi criado ("Transformar em produto"). */
   sourcePrintId?: string | null;
   /** Pelo menos uma; sem cor informada, nasce a "Padrão". */
@@ -508,6 +510,35 @@ export type CostKey =
   | "failure";
 
 /** Uma linha da composição do custo (ex.: "Energia: R$ 1,20"). */
+/**
+ * Ficha de custo do produto: os dados da conta ("Calcular" no cadastro) e o
+ * resultado, congelados no dia. Serve para mostrar de onde vem o custo e para
+ * recalcular partindo dos mesmos dados.
+ */
+export interface CostSheet {
+  calculatedAt: string;
+  /** Peças por lote. */
+  quantity: number;
+  printerId?: string;
+  printerName?: string;
+  dryerId?: string;
+  dryerName?: string;
+  printHours: number;
+  dryHours: number;
+  laborMinutes: number;
+  extraCost: number;
+  filaments: { spoolId?: string; label: string; colors?: string[]; grams: number; pricePerGram: number }[];
+  supplies: { supplyId?: string; label: string; qty: number; unit: string; unitCost: number }[];
+  breakdown: CostLine[];
+  /** Custo do lote. */
+  totalCost: number;
+  /** Custo por peça. */
+  unitCost: number;
+  filamentGrams: number;
+  energyKwh: number;
+  failureRatePct: number;
+}
+
 export interface CostLine {
   key: CostKey;
   label: string;
