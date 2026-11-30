@@ -41,12 +41,17 @@ import { money, percent } from "../lib/format";
 import { activeVariants, defaultConsignmentPrice, partnerShelfPrice } from "../lib/products";
 import { totalsByVariant } from "../lib/stock";
 import { Calculator, type ProductCostResult } from "./Calculator";
-import type { ColorMode, CostSheet, ProductDoc, ProductVariant, Settings, StockBalance } from "../lib/types";
+import { balancesAt } from "../lib/sales";
+import type { ColorMode, CostSheet, LocationDoc, ProductDoc, ProductVariant, Settings, StockBalance } from "../lib/types";
 
 const NO_COLLECTION = "Sem coleção";
 
 /** Cor no formulário: a nova pode trazer as peças que já existem dela. */
-type VariantRow = ProductVariant & { initialQuantity?: number | "" };
+/**
+ * Cor no formulário, com a quantidade no estoque da Matriz: `stockQuantity` é
+ * o que você digitou, `stockBefore` o que havia ao abrir (vazio na cor nova).
+ */
+type VariantRow = ProductVariant & { stockQuantity?: number | ""; stockBefore?: number };
 
 interface VariantsEditorProps {
   value: VariantRow[];
@@ -76,17 +81,19 @@ const VariantsEditor = ({ value, onChange }: VariantsEditorProps) => {
                 mode={variant.colorMode ?? "solid"}
                 onChange={(colors, colorMode) => update(index, { colors, colorMode })}
               />
-              {!variant.id && (
-                <NumberField
-                  label="Peças prontas agora"
-                  size="small"
-                  step={1}
-                  suffix="peças"
-                  value={variant.initialQuantity ?? ""}
-                  onChange={(initialQuantity) => update(index, { initialQuantity })}
-                  helperText="Já impressas e guardadas. Entram no estoque da Matriz ao salvar."
-                />
-              )}
+              <NumberField
+                label="Peças no estoque da Matriz"
+                size="small"
+                step={1}
+                suffix="peças"
+                value={variant.stockQuantity ?? ""}
+                onChange={(stockQuantity) => update(index, { stockQuantity })}
+                helperText={
+                  variant.id
+                    ? `Hoje: ${variant.stockBefore ?? 0}. Mudar grava um ajuste com o motivo "de ${variant.stockBefore ?? 0} para N".`
+                    : "Já impressas e guardadas. Entram no estoque da Matriz ao salvar."
+                }
+              />
               {variant.id && (
                 <FormControlLabel
                   label="Arquivada (some das listas de venda)"
@@ -259,6 +266,7 @@ export const Showcase = () => {
   const [editing, setEditing] = useState<FormValues | null>(null);
   const [sheetOf, setSheetOf] = useState<ProductDoc | null>(null);
   const { items: balances, reload: reloadBalances } = useResource<StockBalance>("/stock");
+  const { items: locations } = useResource<LocationDoc>("/locations");
 
   const totals = useMemo(() => totalsByVariant(balances), [balances]);
   const stockOf = (product: ProductDoc) =>
@@ -301,14 +309,15 @@ export const Showcase = () => {
   }, [visible]);
 
   const save = async (values: FormValues) => {
-    // Peças das cores novas viram ajuste de entrada na Matriz (a API grava junto).
+    // Quantidade mudada (ou informada na cor nova) vira ajuste na Matriz; a API grava junto.
     const rows = (values.variants ?? []) as VariantRow[];
+    const changed = rows.filter(
+      (variant) => variant.stockQuantity !== "" && variant.stockQuantity !== undefined && Number(variant.stockQuantity) !== (variant.stockBefore ?? 0),
+    );
     const body = {
       ...values,
-      variants: rows.map((variant) => ({ ...variant, initialQuantity: undefined })),
-      initialStock: rows
-        .filter((variant) => !variant.id && Number(variant.initialQuantity) > 0)
-        .map((variant) => ({ name: variant.name, quantity: Number(variant.initialQuantity) })),
+      variants: rows.map((variant) => ({ ...variant, stockQuantity: undefined, stockBefore: undefined })),
+      stockTargets: changed.map((variant) => ({ name: variant.name, quantity: Number(variant.stockQuantity) })),
     };
     if (values.id) {
       await api.put(`/products/${values.id}`, body);
@@ -316,10 +325,9 @@ export const Showcase = () => {
       await api.post("/products", body);
     }
     await reload();
-    const pieces = body.initialStock.reduce((sum, row) => sum + row.quantity, 0);
     reloadBalances();
-    if (pieces) {
-      notify(`${pieces} peça(s) entraram no estoque da Matriz.`);
+    if (changed.length) {
+      notify(`Estoque da Matriz atualizado: ${changed.map((variant) => `${variant.name} ${variant.stockQuantity}`).join(", ")}.`);
     }
   };
 
@@ -343,8 +351,17 @@ export const Showcase = () => {
     }
   };
 
+  const matrix = useMemo(() => balancesAt(balances, locations.find((location) => location.main)?.id), [balances, locations]);
+
   const openEdit = (product: ProductDoc) =>
-    setEditing({ ...product, variants: product.variants.map((variant) => ({ ...variant, colors: colorsOf(variant) })) });
+    setEditing({
+      ...product,
+      variants: product.variants.map((variant) => {
+        const stock = matrix.get(variant.id ?? "") ?? 0;
+
+        return { ...variant, colors: colorsOf(variant), stockQuantity: stock, stockBefore: stock };
+      }),
+    });
 
   return (
     <>
