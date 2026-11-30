@@ -1,5 +1,6 @@
 import AddIcon from "@mui/icons-material/Add";
 import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
+import CalculateOutlinedIcon from "@mui/icons-material/CalculateOutlined";
 import CloseIcon from "@mui/icons-material/Close";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
@@ -11,6 +12,8 @@ import {
   Card,
   CardContent,
   Chip,
+  Dialog,
+  Link,
   FormControlLabel,
   IconButton,
   Paper,
@@ -22,8 +25,9 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { ColorsField } from "../components/ColorsField";
+import { CostSheetDialog, costSheetSummary } from "../components/CostSheetView";
 import { colorsOf, ColorSwatch } from "../components/ColorSwatch";
-import { EmptyState, FieldGrid } from "../components/common";
+import { EmptyState, FieldGrid, NumberField } from "../components/common";
 import { useFeedback } from "../components/FeedbackProvider";
 import { FilterBar } from "../components/FilterBar";
 import { FormDialog, type FieldDef, type FormValues } from "../components/FormDialog";
@@ -36,7 +40,8 @@ import { analyzePrice } from "../lib/calc";
 import { money, percent } from "../lib/format";
 import { activeVariants, defaultConsignmentPrice } from "../lib/products";
 import { totalsByVariant } from "../lib/stock";
-import type { ColorMode, ProductDoc, ProductVariant, Settings, StockBalance } from "../lib/types";
+import { Calculator, type ProductCostResult } from "./Calculator";
+import type { ColorMode, CostSheet, ProductDoc, ProductVariant, Settings, StockBalance } from "../lib/types";
 
 const NO_COLLECTION = "Sem coleção";
 
@@ -104,11 +109,74 @@ const VariantsEditor = ({ value, onChange }: VariantsEditorProps) => {
   );
 };
 
+/**
+ * Custo por peça com o botão "Calcular custo": abre a calculadora só para a
+ * conta e devolve custo, preço, cores dos carretéis e foto para o formulário.
+ */
+const CostField = ({ values, setValue }: { values: FormValues; setValue: (name: string, value: unknown) => void }) => {
+  const [open, setOpen] = useState(false);
+  const [showing, setShowing] = useState(false);
+  const sheet = values.costSheet as CostSheet | null | undefined;
+  const differs = sheet && Number(values.unitCost) !== sheet.unitCost;
+
+  const apply = (result: ProductCostResult) => {
+    setValue("unitCost", result.unitCost);
+    setValue("costSheet", result.sheet);
+    if (result.salePrice !== "" && Number(result.salePrice) > 0) {
+      setValue("suggestedPrice", result.salePrice);
+    }
+    if (!values.name && result.name) {
+      setValue("name", result.name);
+    }
+    if (!values.photoUrl && result.photoUrl) {
+      setValue("photoUrl", result.photoUrl);
+    }
+    // Produto novo com a cor padrão: as cores dos carretéis viram a cor dele.
+    const variants = (values.variants ?? []) as ProductVariant[];
+    if (result.colors.length && variants.length === 1 && !variants[0].id) {
+      setValue("variants", [{ ...variants[0], colors: result.colors, colorMode: result.colors.length > 1 ? "stripes" : "solid" }]);
+    }
+    setOpen(false);
+  };
+
+  return (
+    <>
+      <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
+        <NumberField
+          suffix="R$"
+          placeholder="0,00"
+          value={values.unitCost}
+          onChange={(value) => setValue("unitCost", value)}
+          helperText="Digite ou calcule pela impressão."
+        />
+        <Button variant="outlined" startIcon={<CalculateOutlinedIcon />} onClick={() => setOpen(true)} sx={{ whiteSpace: "nowrap", mt: 0.25 }}>
+          {sheet ? "Recalcular" : "Calcular"}
+        </Button>
+      </Stack>
+      {sheet && (
+        <Typography variant="caption" sx={{ display: "block", mt: 0.5, color: differs ? "warning.main" : "text.secondary" }}>
+          {differs ? `O custo digitado é diferente da conta (${money(sheet.unitCost)}). ` : ""}
+          {costSheetSummary(sheet)}.{" "}
+          <Link component="button" type="button" variant="caption" onClick={() => setShowing(true)}>Ver detalhes</Link>
+        </Typography>
+      )}
+      {showing && sheet && <CostSheetDialog title={String(values.name || "produto")} sheet={sheet} onClose={() => setShowing(false)} />}
+      {open && (
+        <Dialog open fullScreen onClose={() => setOpen(false)}>
+          <Box sx={{ p: { xs: 2, sm: 3 }, maxWidth: 1280, mx: "auto", width: "100%" }}>
+            <Calculator costOnly={{ initialName: values.name, initialSheet: sheet, onUse: apply, onCancel: () => setOpen(false) }} />
+          </Box>
+        </Dialog>
+      )}
+    </>
+  );
+};
+
 const fieldsFor = (collections: string[]): FieldDef[] => [
   { name: "name", label: "Nome do produto", required: true, full: true, placeholder: "Ex.: Chaveiro Pikachu" },
   { name: "collectionName", label: "Coleção", suggestions: collections, placeholder: "Ex.: Pokémon" },
   { name: "suggestedPrice", label: "Preço de venda", type: "number", suffix: "R$", required: true },
-  { name: "unitCost", label: "Custo por peça", type: "number", suffix: "R$", help: "Use o custo por peça da impressão." },
+  { name: "unitCost", label: "Custo por peça", render: (values, setValue) => <CostField values={values} setValue={setValue} /> },
   {
     name: "variants",
     label: "Cores",
@@ -167,6 +235,7 @@ export const Showcase = () => {
   const { confirm } = useFeedback();
   const [settings, setSettings] = useState<Partial<Settings>>({});
   const [editing, setEditing] = useState<FormValues | null>(null);
+  const [sheetOf, setSheetOf] = useState<ProductDoc | null>(null);
   const { items: balances } = useResource<StockBalance>("/stock");
 
   const totals = useMemo(() => totalsByVariant(balances), [balances]);
@@ -320,6 +389,9 @@ export const Showcase = () => {
                         <RowActions
                           actions={[
                             { label: "Editar", icon: <EditOutlinedIcon fontSize="small" />, onClick: () => openEdit(product) },
+                            ...(product.costSheet
+                              ? [{ label: "Ver custo", icon: <CalculateOutlinedIcon fontSize="small" />, onClick: () => setSheetOf(product) }]
+                              : []),
                             {
                               label: product.archived ? "Reativar" : "Arquivar",
                               icon: product.archived ? <UnarchiveOutlinedIcon fontSize="small" /> : <ArchiveOutlinedIcon fontSize="small" />,
@@ -342,6 +414,12 @@ export const Showcase = () => {
                       </Stack>
                       <InfoRow label="Em estoque" value={`${stockOf(product)} peça(s)`} />
                       <InfoRow label="Custo" value={money(product.unitCost)} />
+                      {product.costSheet && (
+                        <Typography variant="caption" sx={{ display: "block", color: "text.secondary", textAlign: "right" }}>
+                          {costSheetSummary(product.costSheet)}{" "}
+                          <Link component="button" type="button" variant="caption" onClick={() => setSheetOf(product)}>detalhes</Link>
+                        </Typography>
+                      )}
                       <InfoRow
                         label="Venda direta"
                         value={product.suggestedPrice ? `${money(direct.price)} · lucro ${money(direct.profit)} (${percent(direct.marginPct)})` : "—"}
@@ -355,6 +433,18 @@ export const Showcase = () => {
           </Box>
         ))}
       </Stack>
+
+      {sheetOf?.costSheet && (
+        <CostSheetDialog
+          title={sheetOf.name}
+          sheet={sheetOf.costSheet}
+          onClose={() => setSheetOf(null)}
+          onRecalculate={() => {
+            openEdit(sheetOf);
+            setSheetOf(null);
+          }}
+        />
+      )}
 
       {editing && (
         <FormDialog
