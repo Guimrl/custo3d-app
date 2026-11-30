@@ -37,6 +37,7 @@ import { useState, type ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth/AuthProvider";
 import { Loading } from "./components/common";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Brands } from "./pages/Brands";
 import { Calculator } from "./pages/Calculator";
@@ -213,16 +214,18 @@ const AppShell = () => {
         </AppBar>
 
         <Box component="main" sx={{ p: { xs: 2, sm: 3 }, maxWidth: 1280, mx: "auto" }}>
-          <Routes>
-            {PAGES.map((page) => (
-              <Route key={page.path} path={page.path} element={page.element} />
-            ))}
-            {Object.entries(REDIRECTS).map(([from, to]) => (
-              <Route key={from} path={from} element={<Navigate to={to} replace />} />
-            ))}
-            {/* Mesma calculadora, carregando uma impressão existente para editar. */}
-            <Route path="/calcular/:id" element={<Calculator />} />
-          </Routes>
+          <ErrorBoundary key={location.pathname}>
+            <Routes>
+              {PAGES.map((page) => (
+                <Route key={page.path} path={page.path} element={page.element} />
+              ))}
+              {Object.entries(REDIRECTS).map(([from, to]) => (
+                <Route key={from} path={from} element={<Navigate to={to} replace />} />
+              ))}
+              {/* Mesma calculadora, carregando uma impressão existente para editar. */}
+              <Route path="/calcular/:id" element={<Calculator />} />
+            </Routes>
+          </ErrorBoundary>
         </Box>
       </Box>
     </Box>
