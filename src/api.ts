@@ -82,6 +82,17 @@ const request = async <T>(
     window.dispatchEvent(new Event(AUTH_LOGOUT_EVENT));
   }
 
+  // Resposta que não é JSON (ex.: a página do próprio front, quando API_URL não
+  // foi configurada e /api cai no index.html) vira erro claro, não dado vazio.
+  const isJson = (response.headers.get("content-type") ?? "").includes("application/json");
+  if (!isJson && response.ok && response.status !== 204) {
+    throw new ApiError(
+      `A API não respondeu em ${BASE_URL}${url} (veio uma página em vez de dados). Confira a variável API_URL do front na Vercel.`,
+      response.status,
+      {},
+    );
+  }
+
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
