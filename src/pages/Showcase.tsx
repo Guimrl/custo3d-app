@@ -38,21 +38,24 @@ import { matches, uniqueSorted, useFilters } from "../hooks/useFilters";
 import { useResource } from "../hooks/useResource";
 import { analyzePrice } from "../lib/calc";
 import { money, percent } from "../lib/format";
-import { activeVariants, defaultConsignmentPrice } from "../lib/products";
+import { activeVariants, defaultConsignmentPrice, partnerShelfPrice } from "../lib/products";
 import { totalsByVariant } from "../lib/stock";
 import { Calculator, type ProductCostResult } from "./Calculator";
 import type { ColorMode, CostSheet, ProductDoc, ProductVariant, Settings, StockBalance } from "../lib/types";
 
 const NO_COLLECTION = "Sem coleção";
 
+/** Cor no formulário: a nova pode trazer as peças que já existem dela. */
+type VariantRow = ProductVariant & { initialQuantity?: number | "" };
+
 interface VariantsEditorProps {
-  value: ProductVariant[];
-  onChange: (variants: ProductVariant[]) => void;
+  value: VariantRow[];
+  onChange: (variants: VariantRow[]) => void;
 }
 
 /** Uma linha por cor: nome, amostra (uma ou várias cores) e arquivar. */
 const VariantsEditor = ({ value, onChange }: VariantsEditorProps) => {
-  const update = (position: number, patch: Partial<ProductVariant>) =>
+  const update = (position: number, patch: Partial<VariantRow>) =>
     onChange(value.map((variant, index) => (index === position ? { ...variant, ...patch } : variant)));
 
   return (
@@ -73,6 +76,17 @@ const VariantsEditor = ({ value, onChange }: VariantsEditorProps) => {
                 mode={variant.colorMode ?? "solid"}
                 onChange={(colors, colorMode) => update(index, { colors, colorMode })}
               />
+              {!variant.id && (
+                <NumberField
+                  label="Peças prontas agora"
+                  size="small"
+                  step={1}
+                  suffix="peças"
+                  value={variant.initialQuantity ?? ""}
+                  onChange={(initialQuantity) => update(index, { initialQuantity })}
+                  helperText="Já impressas e guardadas. Entram no estoque da Matriz ao salvar."
+                />
+              )}
               {variant.id && (
                 <FormControlLabel
                   label="Arquivada (some das listas de venda)"
@@ -175,7 +189,14 @@ const CostField = ({ values, setValue }: { values: FormValues; setValue: (name: 
 const fieldsFor = (collections: string[]): FieldDef[] => [
   { name: "name", label: "Nome do produto", required: true, full: true, placeholder: "Ex.: Chaveiro Pikachu" },
   { name: "collectionName", label: "Coleção", suggestions: collections, placeholder: "Ex.: Pokémon" },
-  { name: "suggestedPrice", label: "Preço de venda", type: "number", suffix: "R$", required: true },
+  { name: "suggestedPrice", label: "Preço de venda direta", type: "number", suffix: "R$", required: true, help: "O que vocês cobram do cliente." },
+  {
+    name: "partnerPrice",
+    label: "Preço sugerido ao parceiro",
+    type: "number",
+    suffix: "R$",
+    help: "Vazio = o mesmo da venda direta. O parceiro pode cobrar outro; o repasse sai do que ele cobrar.",
+  },
   { name: "unitCost", label: "Custo por peça", render: (values, setValue) => <CostField values={values} setValue={setValue} /> },
   {
     name: "variants",
@@ -223,20 +244,21 @@ const InfoRow = ({ label, value }: { label: string; value: string }) => (
 const profitsOf = (values: FormValues | ProductDoc, settings: Partial<Settings>) => {
   const cost = Number(values.unitCost) || 0;
   const direct = analyzePrice(cost, Number(values.suggestedPrice) || 0, settings);
-  const consignment = defaultConsignmentPrice(values.suggestedPrice);
+  const shelf = partnerShelfPrice(values);
+  const consignment = defaultConsignmentPrice(shelf);
 
-  return { direct, consignment, consignmentProfit: consignment - cost };
+  return { direct, shelf, consignment, consignmentProfit: consignment - cost };
 };
 
 /** Produtos (/produtos): o catálogo, agrupado por coleção. Quantidades, ajustes e vendas ficam em Estoque. */
 export const Showcase = () => {
   const [filters, setFilters] = useFilters({ search: "", collection: "", inStock: false, archived: false }, "filtros-vitrine");
   const { items, loading, error, reload } = useResource<ProductDoc>(`/products${filters.archived ? "?all=true" : ""}`);
-  const { confirm } = useFeedback();
+  const { confirm, notify } = useFeedback();
   const [settings, setSettings] = useState<Partial<Settings>>({});
   const [editing, setEditing] = useState<FormValues | null>(null);
   const [sheetOf, setSheetOf] = useState<ProductDoc | null>(null);
-  const { items: balances } = useResource<StockBalance>("/stock");
+  const { items: balances, reload: reloadBalances } = useResource<StockBalance>("/stock");
 
   const totals = useMemo(() => totalsByVariant(balances), [balances]);
   const stockOf = (product: ProductDoc) =>
@@ -279,13 +301,28 @@ export const Showcase = () => {
   }, [visible]);
 
   const save = async (values: FormValues) => {
+    // Peças das cores novas viram ajuste de entrada na Matriz (a API grava junto).
+    const rows = (values.variants ?? []) as VariantRow[];
+    const body = {
+      ...values,
+      variants: rows.map((variant) => ({ ...variant, initialQuantity: undefined })),
+      initialStock: rows
+        .filter((variant) => !variant.id && Number(variant.initialQuantity) > 0)
+        .map((variant) => ({ name: variant.name, quantity: Number(variant.initialQuantity) })),
+    };
     if (values.id) {
-      await api.put(`/products/${values.id}`, values);
+      await api.put(`/products/${values.id}`, body);
     } else {
-      await api.post("/products", values);
+      await api.post("/products", body);
     }
     await reload();
+    const pieces = body.initialStock.reduce((sum, row) => sum + row.quantity, 0);
+    reloadBalances();
+    if (pieces) {
+      notify(`${pieces} peça(s) entraram no estoque da Matriz.`);
+    }
   };
+
 
   const toggleArchive = async (product: ProductDoc) => {
     await api.put(`/products/${product.id}`, { archived: !product.archived });
@@ -374,7 +411,7 @@ export const Showcase = () => {
             </Typography>
             <FieldGrid minWidth={260}>
               {products.map((product) => {
-                const { direct, consignment, consignmentProfit } = profitsOf(product, settings);
+                const { direct, shelf, consignment, consignmentProfit } = profitsOf(product, settings);
                 const variants = activeVariants(product);
                 const photo = product.photoUrl || variants.find((variant) => variant.photoUrl)?.photoUrl;
 
@@ -424,7 +461,7 @@ export const Showcase = () => {
                         label="Venda direta"
                         value={product.suggestedPrice ? `${money(direct.price)} · lucro ${money(direct.profit)} (${percent(direct.marginPct)})` : "—"}
                       />
-                      <InfoRow label="Consignado (30%)" value={`repasse ${money(consignment)} · lucro ${money(consignmentProfit)}`} />
+                      <InfoRow label="No parceiro (30%)" value={`${money(shelf)} · repasse ${money(consignment)} · lucro ${money(consignmentProfit)}`} />
                     </CardContent>
                   </Card>
                 );
@@ -455,7 +492,7 @@ export const Showcase = () => {
           onClose={() => setEditing(null)}
         >
           {(values) => {
-            const { direct, consignment, consignmentProfit } = profitsOf(values, settings);
+            const { direct, shelf, consignment, consignmentProfit } = profitsOf(values, settings);
             if (!Number(values.suggestedPrice)) {
               return null;
             }
@@ -464,7 +501,7 @@ export const Showcase = () => {
               <Alert severity={direct.profit < 0 || consignmentProfit < 0 ? "warning" : "info"} icon={false} sx={{ mt: 2 }}>
                 Venda direta: lucro <b>{money(direct.profit)}</b> por peça ({percent(direct.marginPct)} de margem).
                 <br />
-                Consignado num parceiro que fica com 30%: repasse <b>{money(consignment)}</b>, lucro{" "}
+                No parceiro, vendendo a {money(shelf)} e ficando com 30%: repasse <b>{money(consignment)}</b>, lucro{" "}
                 <b>{money(consignmentProfit)}</b> por peça. A parte de cada parceiro é definida em Parceiros.
               </Alert>
             );

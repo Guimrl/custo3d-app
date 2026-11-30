@@ -8,6 +8,10 @@ export const STORE_SHARE = 0.3;
 export const defaultConsignmentPrice = (suggestedPrice: unknown): number =>
   round2(Number(suggestedPrice || 0) * (1 - STORE_SHARE));
 
+/** Preço sugerido ao parceiro; sem ele, o preço de venda. Igual à API. */
+export const partnerShelfPrice = (product: { partnerPrice?: unknown; suggestedPrice?: unknown }): number =>
+  Number(product.partnerPrice) || Number(product.suggestedPrice) || 0;
+
 /** Repasse do produto; vazio = o padrão. */
 export const consignmentPriceOf = (product: Pick<ProductDoc, "consignmentPrice" | "suggestedPrice">): number =>
   Number(product.consignmentPrice) || defaultConsignmentPrice(product.suggestedPrice);

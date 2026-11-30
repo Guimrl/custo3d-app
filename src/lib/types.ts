@@ -133,6 +133,8 @@ export interface Product {
   consignmentPrice: number;
   /** Como o custo por peça foi calculado (botão "Calcular" do cadastro). */
   costSheet?: CostSheet | null;
+  /** Preço sugerido ao parceiro (R$); vazio = o preço de venda. Ele pode cobrar outro. */
+  partnerPrice?: number | "";
   /** Impressão de onde o produto foi criado ("Transformar em produto"). */
   sourcePrintId?: string | null;
   /** Pelo menos uma; sem cor informada, nasce a "Padrão". */
@@ -333,6 +335,9 @@ export interface DisplayStockLine {
   quantity: number;
   unitCost: number;
   unitPrice: number;
+  /** Preço sugerido ao parceiro (ou o de venda, se não houver). */
+  partnerPrice: number;
+  /** Repasse no parceiro atual: partnerPrice − parte dele. */
   consignmentPrice: number;
 }
 
@@ -350,6 +355,8 @@ export interface Display {
 export type DisplayDoc = Display & DbFields & {
   partnerName: string;
   partnerOwn: boolean;
+  /** Parte do parceiro atual (%); 0 na Matriz. */
+  partnerSharePct: number;
   stock: DisplayStockLine[];
   pieces: number;
   /** Peças × custo médio. */
@@ -366,6 +373,9 @@ export interface DisplayCountLine {
   expected: number;
   remaining: number;
   sold: number;
+  /** Preço pago pelo cliente (no parceiro, o que ele cobrou). */
+  shelfPrice?: number;
+  /** O que fica conosco por peça (o repasse, num parceiro). */
   unitPrice: number;
 }
 
