@@ -29,7 +29,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, errorMessage } from "../api";
 import { useResource } from "../hooks/useResource";
 import { round2 } from "../lib/calc";
-import { countPriceOf, needsCountBeforeMove } from "../lib/displays";
+import { countPriceOf, keptPrice, needsCountBeforeMove } from "../lib/displays";
 import { date, money, today } from "../lib/format";
 import { activeVariants } from "../lib/products";
 import { PAYMENT_LABELS } from "../lib/sales";
@@ -397,7 +397,9 @@ export const CountDialog = ({
     return { line, left, sold, price: Number(prices[line.variantId]) || 0 };
   });
   const soldPieces = rows.reduce((sum, row) => sum + Math.max(row.sold ?? 0, 0), 0);
-  const total = round2(rows.reduce((sum, row) => sum + Math.max(row.sold ?? 0, 0) * row.price, 0));
+  const customerTotal = round2(rows.reduce((sum, row) => sum + Math.max(row.sold ?? 0, 0) * row.price, 0));
+  // O que fica conosco: tudo na Matriz; no parceiro, o repasse de cada peça.
+  const total = round2(rows.reduce((sum, row) => sum + Math.max(row.sold ?? 0, 0) * keptPrice(display, row.price), 0));
   const fee = display.partnerOwn && paymentMethod === "card" && chargeCardFee ? round2((total * cardFeePct) / 100) : 0;
   const cost = round2(rows.reduce((sum, row) => sum + Math.max(row.sold ?? 0, 0) * row.line.unitCost, 0));
 
@@ -432,7 +434,7 @@ export const CountDialog = ({
       <Alert severity="info" icon={false}>
         {display.partnerOwn
           ? "Expositor da própria loja (Matriz): o que faltou vira venda direta, pelo preço de venda."
-          : `Expositor com ${display.partnerName}: o que faltou vira venda consignada, pelo repasse (preço menos a parte do parceiro, definida em Parceiros). O pagamento do parceiro entra na próxima entrega.`}
+          : `Expositor com ${display.partnerName}: o que faltou vira venda consignada. Informe por quanto ele vendeu (começa no preço sugerido ao parceiro); você recebe ${100 - display.partnerSharePct}% disso. O pagamento do parceiro entra na próxima entrega.`}
       </Alert>
       <FieldGrid minWidth={180}>
         <TextField label="Data" type="date" value={dateValue} onChange={(event) => setDateValue(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
@@ -462,7 +464,7 @@ export const CountDialog = ({
           </Box>
           <Stack direction="row" spacing={1}>
             <NumberField label="Sobrou" step={1} max={row.line.quantity} value={row.left ?? ""} onChange={(value) => setRemaining((current) => ({ ...current, [row.line.variantId]: value }))} sx={{ width: 110 }} fullWidth={false} />
-            <NumberField label={display.partnerOwn ? "Preço" : "Repasse"} suffix="R$" value={prices[row.line.variantId] ?? ""} onChange={(value) => setPrices((current) => ({ ...current, [row.line.variantId]: value }))} sx={{ width: 130 }} fullWidth={false} />
+            <NumberField label={display.partnerOwn ? "Preço" : "Ele vendeu a"} helperText={display.partnerOwn ? undefined : `repasse ${money(keptPrice(display, row.price))}`} suffix="R$" value={prices[row.line.variantId] ?? ""} onChange={(value) => setPrices((current) => ({ ...current, [row.line.variantId]: value }))} sx={{ width: 130 }} fullWidth={false} />
           </Stack>
         </Stack>
       ))}
@@ -476,7 +478,8 @@ export const CountDialog = ({
       <TextField label="Observações" value={notes} onChange={(event) => setNotes(event.target.value)} />
       <Stack direction="row" spacing={3} sx={{ flexWrap: "wrap", rowGap: 1 }}>
         <Summary label="Vendidas" value={String(soldPieces)} />
-        <Summary label={display.partnerOwn ? "Total" : "A receber do parceiro"} value={money(total)} strong />
+        {!display.partnerOwn && <Summary label="Vendido no parceiro" value={money(customerTotal)} />}
+        <Summary label={display.partnerOwn ? "Total" : `A receber (${100 - display.partnerSharePct}%)`} value={money(total)} strong />
         {fee > 0 && <Summary label="Maquininha" value={money(fee)} />}
         <Summary label="Lucro estimado" value={money(total - fee - cost)} strong />
       </Stack>

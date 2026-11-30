@@ -19,6 +19,10 @@ export const needsCountBeforeMove = (display: Pick<DisplayDoc, "pieces" | "lastC
   display.pieces > 0
   && (!display.lastCountAt || now.getTime() - new Date(display.lastCountAt).getTime() > COUNT_VALID_HOURS * 60 * 60 * 1000);
 
-/** Preço de cada peça vendida na contagem: venda direta na Matriz, repasse no parceiro. */
-export const countPriceOf = (display: Pick<DisplayDoc, "partnerOwn">, line: { unitPrice: number; consignmentPrice: number }) =>
-  display.partnerOwn ? line.unitPrice : line.consignmentPrice;
+/** Preço que o cliente pagou, para abrir a contagem: venda direta na Matriz, preço sugerido no parceiro. */
+export const countPriceOf = (display: Pick<DisplayDoc, "partnerOwn">, line: { unitPrice: number; partnerPrice: number }) =>
+  display.partnerOwn ? line.unitPrice : line.partnerPrice;
+
+/** O que fica conosco por peça: tudo na Matriz; no parceiro, o preço menos a parte dele. Igual à API. */
+export const keptPrice = (display: Pick<DisplayDoc, "partnerSharePct">, price: number) =>
+  Math.round(price * (100 - (display.partnerSharePct || 0))) / 100;
