@@ -26,6 +26,7 @@ import { Photo } from "../components/Photo";
 import { RowActions } from "../components/RowActions";
 import { useResource } from "../hooks/useResource";
 import { date, money } from "../lib/format";
+import { isCombo } from "../lib/products";
 import { balancesAt } from "../lib/sales";
 import type { DisplayDoc, LocationDoc, PartnerDoc, ProductDoc, Settings, StockBalance } from "../lib/types";
 
@@ -49,7 +50,8 @@ export const Displays = () => {
   }, []);
 
   const matrix = useMemo(() => balancesAt(balances, locations.find((location) => location.main)?.id), [balances, locations]);
-  const activeProducts = products.filter((product) => !product.archived);
+  // Combo não vai ao expositor por enquanto: coloque as peças de cada item.
+  const activeProducts = products.filter((product) => !product.archived && !isCombo(product));
   const pieces = items.reduce((sum, display) => sum + display.pieces, 0);
   const saleValue = items.reduce((sum, display) => sum + display.saleValue, 0);
   const costValue = items.reduce((sum, display) => sum + display.costValue, 0);

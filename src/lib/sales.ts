@@ -72,6 +72,26 @@ export const saleTotals = (sales: SaleDoc[]) => {
   };
 };
 
-/** "2× Pikachu Normal, 1× Pikachu Shiny" */
-export const itemsSummary = (sale: Pick<SaleDoc, "items">) =>
-  sale.items.map((item) => `${item.quantity}× ${item.productName} ${item.variantName}`).join(", ");
+/** "2× Pikachu Normal, 1× Combo Quadro + moldura (Quadro Paisagem, Moldura Preta)" */
+export const itemsSummary = (sale: Pick<SaleDoc, "items">) => {
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  for (const item of sale.items) {
+    if (!item.comboId) {
+      parts.push(`${item.quantity}× ${item.productName} ${item.variantName}`);
+      continue;
+    }
+    const key = `${item.comboId}:${item.comboKey ?? 0}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    const inside = sale.items
+      .filter((other) => other.comboId === item.comboId && (other.comboKey ?? 0) === (item.comboKey ?? 0))
+      .map((other) => `${other.productName} ${other.variantName}`)
+      .join(", ");
+    parts.push(`${item.comboQuantity ?? 1}× Combo ${item.comboName} (${inside})`);
+  }
+
+  return parts.join(", ");
+};

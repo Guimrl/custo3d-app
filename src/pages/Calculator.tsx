@@ -27,7 +27,7 @@ import { PhotoField } from "../components/Photo";
 import { PricingPanel } from "../components/PricingPanel";
 import { ProductionSection } from "../components/ProductionSection";
 import { calculateCost, spoolPricePerGram, supplyUnitCost } from "../lib/calc";
-import { followLotQuantity } from "../lib/products";
+import { followLotQuantity, isCombo } from "../lib/products";
 import { grams, money, percent, toInputDate, today } from "../lib/format";
 import type {
   CostSheet,
@@ -494,7 +494,7 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
 
           {!costOnly && (
             <ProductionSection
-              products={data.products}
+              products={data.products.filter((product) => !isCombo(product))}
               productId={form.productId}
               producedUnits={form.producedUnits ?? []}
               lotQuantity={Number(form.quantity) || 1}

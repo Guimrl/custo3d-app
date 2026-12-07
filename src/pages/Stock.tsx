@@ -30,7 +30,7 @@ import { SaleDialog } from "../components/SaleDialog";
 import { matches, uniqueSorted, useFilters } from "../hooks/useFilters";
 import { useResource } from "../hooks/useResource";
 import { money, today } from "../lib/format";
-import { activeVariants } from "../lib/products";
+import { activeVariants, comboAvailable, comboSummary, isCombo } from "../lib/products";
 import { balancesAt } from "../lib/sales";
 import type { LocationDoc, ProductDoc, Settings, StockBalance } from "../lib/types";
 
@@ -101,7 +101,9 @@ export const Stock = () => {
       })
       .filter((row) => !row.variant.archived || row.total > 0);
 
-  const active = products.filter((product) => !product.archived);
+  const sellable = products.filter((product) => !product.archived);
+  const active = sellable.filter((product) => !isCombo(product));
+  const combos = sellable.filter((product) => isCombo(product));
   const collections = uniqueSorted(active.map((product) => product.collectionName));
   const visible = active.filter((product) => {
     const rows = rowsOf(product);
@@ -228,6 +230,40 @@ export const Stock = () => {
         </TableContainer>
       )}
 
+      {combos.length > 0 && (
+        <Paper sx={{ p: 2, mt: 2 }}>
+          <Typography variant="h6">Combos</Typography>
+          <Typography variant="body2" sx={{ color: "text.secondary", mb: 1.5 }}>
+            Combo não tem estoque próprio: ao vender, as peças saem de cada item. "Dá para montar" usa o estoque da Matriz.
+          </Typography>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>Combo</TableCell>
+                <TableCell>Itens</TableCell>
+                <TableCell align="right">Dá para montar</TableCell>
+                <TableCell />
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {combos.map((combo) => (
+                <TableRow key={combo.id}>
+                  <TableCell sx={{ fontWeight: 500 }}>
+                    {combo.name}
+                    <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>{money(combo.suggestedPrice)}</Typography>
+                  </TableCell>
+                  <TableCell>{comboSummary(combo, products)}</TableCell>
+                  <TableCell align="right" sx={{ fontWeight: 500 }}>{comboAvailable(combo, products, matrix)}</TableCell>
+                  <TableCell align="right">
+                    <Button size="small" startIcon={<PointOfSaleOutlinedIcon />} onClick={() => setSelling(combo)}>Vender</Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Paper>
+      )}
+
       {adjusting && (
         <FormDialog
           title={`Ajustar estoque: ${adjusting.name}`}
@@ -243,7 +279,8 @@ export const Stock = () => {
 
       {selling && (
         <SaleDialog
-          products={active}
+          products={sellable}
+          allProducts={products}
           available={matrix}
           cardFeePct={Number(settings.platformFeePct) || 0}
           initialProductId={selling === "new" ? undefined : selling.id}

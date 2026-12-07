@@ -22,7 +22,7 @@ import { useState } from "react";
 import { api, ApiError, errorMessage } from "../api";
 import { round2 } from "../lib/calc";
 import { money, today } from "../lib/format";
-import { activeVariants } from "../lib/products";
+import { activeVariants, comboSummary, isCombo } from "../lib/products";
 import { PAYMENT_LABELS, prorate } from "../lib/sales";
 import type { PaymentMethod, ProductDoc, SaleDoc, SaleInput } from "../lib/types";
 import { FieldGrid, NumberField } from "./common";
@@ -34,11 +34,15 @@ interface Line {
   variantId: string;
   quantity: number | "";
   unitPrice: number | "";
+  /** Só no combo: cor escolhida de cada item sem cor fixa, pela posição do item. */
+  choices: Record<string, string>;
 }
 
 interface SaleDialogProps {
-  /** Produtos que podem ser vendidos (sem os arquivados). */
+  /** Produtos e combos que podem ser vendidos (sem os arquivados). */
   products: ProductDoc[];
+  /** Todo o catálogo, para achar os itens de cada combo (padrão: `products`). */
+  allProducts?: ProductDoc[];
   /** Peças de cada cor na Matriz. */
   available: Map<string, number>;
   /** % da maquininha, das Configurações. */
@@ -58,9 +62,10 @@ const lineFor = (products: ProductDoc[], productId = ""): Line => {
   return {
     key: nextKey++,
     productId,
-    variantId: variants.length === 1 ? (variants[0].id ?? "") : "",
+    variantId: !isCombo(product) && variants.length === 1 ? (variants[0].id ?? "") : "",
     quantity: 1,
     unitPrice: product ? Number(product.suggestedPrice) || "" : "",
+    choices: {},
   };
 };
 
@@ -69,7 +74,7 @@ const lineFor = (products: ProductDoc[], productId = ""): Line => {
  * maquininha. Mostra a prévia dos valores; o custo real é o custo médio de
  * cada cor, calculado pela API na gravação.
  */
-export const SaleDialog = ({ products, available, cardFeePct, initialProductId, onClose, onSaved }: SaleDialogProps) => {
+export const SaleDialog = ({ products, allProducts = products, available, cardFeePct, initialProductId, onClose, onSaved }: SaleDialogProps) => {
   const { confirm, notify } = useFeedback();
   const [date, setDate] = useState(today());
   const [customer, setCustomer] = useState("");
@@ -82,6 +87,24 @@ export const SaleDialog = ({ products, available, cardFeePct, initialProductId, 
   const [error, setError] = useState("");
 
   const productOf = (line: Line) => products.find((item) => item.id === line.productId);
+  const catalog = (id: string) => allProducts.find((item) => item.id === id);
+  /** Peças de cada cor que a linha tira do estoque (no combo, as de cada item). */
+  const needsOf = (line: Line): [string, number][] => {
+    const product = productOf(line);
+    const quantity = Number(line.quantity) || 0;
+    if (!isCombo(product)) {
+      return line.variantId ? [[line.variantId, quantity]] : [];
+    }
+
+    return (product?.components ?? []).flatMap((component, index): [string, number][] => {
+      const variantId = component.variantId || line.choices[String(index)];
+
+      return variantId ? [[variantId, component.quantity * quantity]] : [];
+    });
+  };
+  /** Combo com algum item ainda sem cor escolhida. */
+  const missingChoice = (line: Line) =>
+    isCombo(productOf(line)) && (productOf(line)?.components ?? []).some((component, index) => !component.variantId && !line.choices[String(index)]);
   const updateLine = (key: number, patch: Partial<Line>) =>
     setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
 
@@ -96,14 +119,14 @@ export const SaleDialog = ({ products, available, cardFeePct, initialProductId, 
   );
   const discounts = prorate(gross, discountValue);
   const usedByVariant = new Map<string, number>();
-  lines.forEach((line) => usedByVariant.set(line.variantId, (usedByVariant.get(line.variantId) ?? 0) + (Number(line.quantity) || 0)));
+  lines.forEach((line) => needsOf(line).forEach(([variantId, quantity]) => usedByVariant.set(variantId, (usedByVariant.get(variantId) ?? 0) + quantity)));
 
   const send = async (input: SaleInput) => api.post<SaleDoc>("/sales", input);
 
   const save = async () => {
     setError("");
-    if (lines.some((line) => !line.productId || !line.variantId || !(Number(line.quantity) > 0))) {
-      setError("Escolha o produto, a cor e a quantidade de cada item.");
+    if (lines.some((line) => !line.productId || (!isCombo(productOf(line)) && !line.variantId) || missingChoice(line) || !(Number(line.quantity) > 0))) {
+      setError("Escolha o produto, a cor e a quantidade de cada item (no combo, a cor de cada peça que pede escolha).");
 
       return;
     }
@@ -120,6 +143,7 @@ export const SaleDialog = ({ products, available, cardFeePct, initialProductId, 
         variantId: line.variantId,
         quantity: Number(line.quantity),
         unitPrice: Number(line.unitPrice) || 0,
+        ...(isCombo(productOf(line)) ? { choices: line.choices } : {}),
       })),
     };
 
@@ -173,8 +197,9 @@ export const SaleDialog = ({ products, available, cardFeePct, initialProductId, 
           {lines.map((line, position) => {
             const product = productOf(line);
             const variants = product ? activeVariants(product) : [];
+            const combo = isCombo(product);
+            const short = needsOf(line).some(([variantId]) => (usedByVariant.get(variantId) ?? 0) > (available.get(variantId) ?? 0));
             const inStock = available.get(line.variantId) ?? 0;
-            const short = line.variantId && (usedByVariant.get(line.variantId) ?? 0) > inStock;
 
             return (
               <Box key={line.key} sx={{ pb: 1.5, borderBottom: 1, borderColor: "divider" }}>
@@ -186,30 +211,32 @@ export const SaleDialog = ({ products, available, cardFeePct, initialProductId, 
                     sx={{ flex: 2, minWidth: 0 }}
                     onChange={(event) => {
                       const fresh = lineFor(products, event.target.value);
-                      updateLine(line.key, { productId: fresh.productId, variantId: fresh.variantId, unitPrice: fresh.unitPrice });
+                      updateLine(line.key, { productId: fresh.productId, variantId: fresh.variantId, unitPrice: fresh.unitPrice, choices: {} });
                     }}
                   >
                     {products.map((item) => (
                       <MenuItem key={item.id} value={item.id}>
                         {item.name}
-                        {item.collectionName ? ` · ${item.collectionName}` : ""}
+                        {isCombo(item) ? " · combo" : item.collectionName ? ` · ${item.collectionName}` : ""}
                       </MenuItem>
                     ))}
                   </TextField>
-                  <TextField
-                    select
-                    label="Cor"
-                    value={line.variantId}
-                    disabled={!product}
-                    sx={{ flex: 1.3, minWidth: 0 }}
-                    onChange={(event) => updateLine(line.key, { variantId: event.target.value })}
-                  >
-                    {variants.map((variant) => (
-                      <MenuItem key={variant.id} value={variant.id}>
-                        {variant.name} · {available.get(variant.id ?? "") ?? 0} em estoque
-                      </MenuItem>
-                    ))}
-                  </TextField>
+                  {!combo && (
+                    <TextField
+                      select
+                      label="Cor"
+                      value={line.variantId}
+                      disabled={!product}
+                      sx={{ flex: 1.3, minWidth: 0 }}
+                      onChange={(event) => updateLine(line.key, { variantId: event.target.value })}
+                    >
+                      {variants.map((variant) => (
+                        <MenuItem key={variant.id} value={variant.id}>
+                          {variant.name} · {available.get(variant.id ?? "") ?? 0} em estoque
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                  )}
                   <NumberField
                     label="Qtd."
                     step={1}
@@ -237,10 +264,44 @@ export const SaleDialog = ({ products, available, cardFeePct, initialProductId, 
                     </span>
                   </Tooltip>
                 </Stack>
+                {combo && product && (
+                  <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ mt: 1.5 }}>
+                    {(product.components ?? []).map((component, index) => {
+                      const part = catalog(component.productId);
+                      if (component.variantId || !part) {
+                        return null;
+                      }
+
+                      return (
+                        <TextField
+                          key={index}
+                          select
+                          size="small"
+                          label={`Cor de ${part.name}`}
+                          value={line.choices[String(index)] ?? ""}
+                          sx={{ flex: 1, minWidth: 0 }}
+                          onChange={(event) => updateLine(line.key, { choices: { ...line.choices, [String(index)]: event.target.value } })}
+                        >
+                          {activeVariants(part).map((variant) => (
+                            <MenuItem key={variant.id} value={variant.id}>
+                              {variant.name} · {available.get(variant.id ?? "") ?? 0} em estoque
+                            </MenuItem>
+                          ))}
+                        </TextField>
+                      );
+                    })}
+                  </Stack>
+                )}
+                {combo && product && (
+                  <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                    Combo: {comboSummary(product, allProducts)}
+                  </Typography>
+                )}
                 <Typography variant="caption" sx={{ color: short ? "warning.main" : "text.secondary" }}>
                   {money(gross[position])}
                   {discounts[position] ? ` − ${money(discounts[position])} de desconto` : ""}
-                  {short ? ` · Só há ${inStock} na Matriz: ao salvar, o sistema pede confirmação.` : ""}
+                  {short && !combo ? ` · Só há ${inStock} na Matriz: ao salvar, o sistema pede confirmação.` : ""}
+                  {short && combo ? " · Falta peça de algum item na Matriz: ao salvar, o sistema pede confirmação." : ""}
                 </Typography>
               </Box>
             );
