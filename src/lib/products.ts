@@ -1,5 +1,5 @@
 import { round2 } from "./calc";
-import type { ProducedUnit, ProductDoc, ProductVariant } from "./types";
+import type { ComboComponent, ProducedUnit, ProductDoc, ProductVariant } from "./types";
 
 /** Parte da loja na consignação: ela fica com 30%, o repasse padrão é 70%. Igual à API. */
 export const STORE_SHARE = 0.3;
@@ -44,3 +44,53 @@ export const followLotQuantity = (
 
   return nextLot > 0 ? [{ variantId, quantity: nextLot }] : [];
 };
+
+/** Combo: conjunto de outros produtos, sem estoque próprio. */
+export const isCombo = (product?: Pick<ProductDoc, "kind"> | null) => product?.kind === "combo";
+
+/** Peças de um componente disponíveis: a cor fixa, ou todas as cores ativas se a cor é escolhida na venda. */
+const componentStock = (component: ComboComponent, product: ProductDoc | undefined, stock: Map<string, number>) =>
+  component.variantId
+    ? (stock.get(component.variantId) ?? 0)
+    : (product ? activeVariants(product) : []).reduce((sum, variant) => sum + Math.max(stock.get(variant.id ?? "") ?? 0, 0), 0);
+
+/** Quantos combos dá para montar com o estoque: o item mais escasso manda. */
+export const comboAvailable = (combo: Pick<ProductDoc, "components">, products: ProductDoc[], stock: Map<string, number>) => {
+  const components = combo.components ?? [];
+  if (!components.length) {
+    return 0;
+  }
+
+  return Math.min(
+    ...components.map((component) =>
+      Math.floor(componentStock(component, products.find((item) => item.id === component.productId), stock) / (component.quantity || 1)),
+    ),
+  );
+};
+
+/** Custo e preço avulso do combo, somando os itens. */
+export const comboTotals = (combo: Pick<ProductDoc, "components">, products: ProductDoc[]) =>
+  (combo.components ?? []).reduce(
+    (sum, component) => {
+      const product = products.find((item) => item.id === component.productId);
+      const quantity = Number(component.quantity) || 0;
+
+      return {
+        cost: round2(sum.cost + quantity * (Number(product?.unitCost) || 0)),
+        listPrice: round2(sum.listPrice + quantity * (Number(product?.suggestedPrice) || 0)),
+      };
+    },
+    { cost: 0, listPrice: 0 },
+  );
+
+/** "1× Quadro Paisagem, 1× Moldura 20×20 (cor na venda)" */
+export const comboSummary = (combo: Pick<ProductDoc, "components">, products: ProductDoc[]) =>
+  (combo.components ?? [])
+    .map((component) => {
+      const product = products.find((item) => item.id === component.productId);
+      const variant = product?.variants.find((item) => item.id === component.variantId);
+      const color = component.variantId ? (variant && product && product.variants.length > 1 ? ` ${variant.name}` : "") : " (cor na venda)";
+
+      return `${component.quantity}× ${product?.name ?? "item removido"}${color}`;
+    })
+    .join(", ");

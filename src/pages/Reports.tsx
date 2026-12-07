@@ -191,6 +191,32 @@ export const Reports = () => {
             )}
           </Section>
 
+          {data.combos?.length > 0 && (
+            <Section title="Combos mais vendidos" subtitle="Cada combo conta uma vez; o faturamento e o lucro somam os itens dele.">
+              <SimpleTable
+                head={
+                  <>
+                    <TableCell>Combo</TableCell>
+                    <TableCell align="right">Vendidos</TableCell>
+                    <TableCell align="right">Faturamento</TableCell>
+                    <TableCell align="right">Lucro</TableCell>
+                    <TableCell align="right">Margem</TableCell>
+                  </>
+                }
+              >
+                {data.combos.map((row) => (
+                  <TableRow key={row.comboId}>
+                    <TableCell>{row.name}</TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 500 }}>{row.combos}</TableCell>
+                    <TableCell align="right">{money(row.revenue)}</TableCell>
+                    <TableCell align="right" sx={{ color: profitColor(row.profit) }}>{money(row.profit)}</TableCell>
+                    <TableCell align="right">{percent(row.marginPct)}</TableCell>
+                  </TableRow>
+                ))}
+              </SimpleTable>
+            </Section>
+          )}
+
           <Section
             title="Produtos parados"
             subtitle="Cores com estoque e sem venda há muito tempo (estoque de hoje). Nunca vendida conta desde a última entrada."

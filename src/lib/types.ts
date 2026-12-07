@@ -139,10 +139,21 @@ export interface Product {
   sourcePrintId?: string | null;
   /** Pelo menos uma; sem cor informada, nasce a "Padrão". */
   variants: ProductVariant[];
+  /** simple: peça com estoque próprio; combo: conjunto de outros produtos, sem estoque próprio. */
+  kind?: "simple" | "combo";
+  /** Só no combo: o que vai dentro dele. */
+  components?: ComboComponent[];
   archived?: boolean;
   notes?: string;
 }
 export type ProductDoc = Product & DbFields;
+
+/** Item do combo: produto, cor fixa (vazia = escolhida na venda) e quantidade por combo. */
+export interface ComboComponent {
+  productId: string;
+  variantId?: string | null;
+  quantity: number;
+}
 
 // Estoque de peças prontas
 /** Unidade (filial; a Matriz é a principal), Em análise, expositor ou marketplace. */
@@ -229,6 +240,11 @@ export interface SaleItem {
   revenue: number;
   profit: number;
   movementId: string;
+  /** Item que veio de um combo: qual, a posição na venda e quantos combos. */
+  comboId?: string | null;
+  comboName?: string;
+  comboKey?: number | null;
+  comboQuantity?: number;
 }
 
 export interface SaleFee {
@@ -274,7 +290,8 @@ export interface SaleInput {
   date?: string;
   customer?: string;
   paymentMethod?: PaymentMethod | null;
-  items: { productId: string; variantId: string; quantity: number; unitPrice: number }[];
+  /** No combo, variantId vai vazio e `choices` traz a cor de cada item sem cor fixa (pela posição). */
+  items: { productId: string; variantId: string; quantity: number; unitPrice: number; choices?: Record<string, string> }[];
   discount?: number;
   fees?: SaleFee[];
   notes?: string;
@@ -690,6 +707,15 @@ export interface ReportLoss {
   userName: string;
 }
 
+export interface ReportCombo {
+  comboId: string;
+  name: string;
+  combos: number;
+  revenue: number;
+  profit: number;
+  marginPct: number;
+}
+
 export interface ReportStalled {
   productId: string;
   variantId: string;
@@ -718,6 +744,7 @@ export interface Reports {
   to: string;
   stalledDays: number;
   bestSellers: ReportBestSeller[];
+  combos: ReportCombo[];
   monthly: ReportMonth[];
   losses: ReportLoss[];
   lossesValue: number;

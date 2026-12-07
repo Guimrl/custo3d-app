@@ -19,12 +19,15 @@ import {
   Paper,
   Stack,
   Switch,
+  ToggleButton,
+  ToggleButtonGroup,
   TextField,
   Typography,
 } from "@mui/material";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { ColorsField } from "../components/ColorsField";
+import { ComboEditor, ComboSummary } from "../components/ComboEditor";
 import { CostSheetDialog, costSheetSummary } from "../components/CostSheetView";
 import { colorsOf, ColorSwatch } from "../components/ColorSwatch";
 import { EmptyState, FieldGrid, NumberField } from "../components/common";
@@ -38,7 +41,7 @@ import { matches, uniqueSorted, useFilters } from "../hooks/useFilters";
 import { useResource } from "../hooks/useResource";
 import { analyzePrice } from "../lib/calc";
 import { money, percent } from "../lib/format";
-import { activeVariants, defaultConsignmentPrice, partnerShelfPrice } from "../lib/products";
+import { activeVariants, comboAvailable, comboSummary, comboTotals, defaultConsignmentPrice, isCombo, partnerShelfPrice } from "../lib/products";
 import { totalsByVariant } from "../lib/stock";
 import { Calculator, type ProductCostResult } from "./Calculator";
 import { balancesAt } from "../lib/sales";
@@ -193,19 +196,51 @@ const CostField = ({ values, setValue }: { values: FormValues; setValue: (name: 
   );
 };
 
-const fieldsFor = (collections: string[]): FieldDef[] => [
-  { name: "name", label: "Nome do produto", required: true, full: true, placeholder: "Ex.: Chaveiro Pikachu" },
+const comboOnly = (values: FormValues) => values.kind !== "combo";
+const productOnly = (values: FormValues) => values.kind === "combo";
+
+const fieldsFor = (collections: string[], products: ProductDoc[]): FieldDef[] => [
+  {
+    name: "kind",
+    label: "Tipo",
+    full: true,
+    hidden: (values) => Boolean(values.id),
+    render: (values, setValue) => (
+      <ToggleButtonGroup
+        exclusive
+        size="small"
+        value={values.kind ?? "simple"}
+        onChange={(_, kind) => kind && setValue("kind", kind)}
+      >
+        <ToggleButton value="simple">Produto</ToggleButton>
+        <ToggleButton value="combo">Combo (vários produtos juntos)</ToggleButton>
+      </ToggleButtonGroup>
+    ),
+  },
+  { name: "name", label: "Nome", required: true, full: true, placeholder: "Ex.: Chaveiro Pikachu, Quadro + moldura" },
   { name: "collectionName", label: "Coleção", suggestions: collections, placeholder: "Ex.: Pokémon" },
   { name: "suggestedPrice", label: "Preço de venda direta", type: "number", suffix: "R$", required: true, help: "O que vocês cobram do cliente." },
   {
+    name: "components",
+    label: "Itens do combo",
+    full: true,
+    hidden: comboOnly,
+    help: "Cor \"Escolher na venda\" deixa o cliente escolher (ex.: moldura preta ou branca).",
+    render: (values, setValue) => (
+      <ComboEditor value={values.components ?? []} onChange={(components) => setValue("components", components)} products={products} />
+    ),
+  },
+  {
+    hidden: productOnly,
     name: "partnerPrice",
     label: "Preço sugerido ao parceiro",
     type: "number",
     suffix: "R$",
     help: "Vazio = o mesmo da venda direta. O parceiro pode cobrar outro; o repasse sai do que ele cobrar.",
   },
-  { name: "unitCost", label: "Custo por peça", render: (values, setValue) => <CostField values={values} setValue={setValue} /> },
+  { name: "unitCost", label: "Custo por peça", hidden: productOnly, render: (values, setValue) => <CostField values={values} setValue={setValue} /> },
   {
+    hidden: productOnly,
     name: "variants",
     label: "Cores",
     full: true,
@@ -224,6 +259,8 @@ const fieldsFor = (collections: string[]): FieldDef[] => [
 ];
 
 const blankProduct = (): FormValues => ({
+  kind: "simple",
+  components: [],
   name: "",
   collectionName: "",
   suggestedPrice: "",
@@ -428,6 +465,43 @@ export const Showcase = () => {
             </Typography>
             <FieldGrid minWidth={260}>
               {products.map((product) => {
+                if (isCombo(product)) {
+                  const { cost, listPrice } = comboTotals(product, items);
+                  const profit = (Number(product.suggestedPrice) || 0) - cost;
+
+                  return (
+                    <Card key={product.id} sx={{ display: "flex", flexDirection: "column", opacity: product.archived ? 0.55 : 1 }}>
+                      <Photo url={product.photoUrl} alt={product.name} cover />
+                      <CardContent sx={{ flex: 1 }}>
+                        <Stack direction="row" sx={{ alignItems: "flex-start", justifyContent: "space-between", gap: 1 }}>
+                          <Box>
+                            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{product.name}</Typography>
+                            <Chip size="small" color="primary" variant="outlined" label="Combo" sx={{ mt: 0.5 }} />
+                          </Box>
+                          <RowActions
+                            actions={[
+                              { label: "Editar", icon: <EditOutlinedIcon fontSize="small" />, onClick: () => openEdit(product) },
+                              {
+                                label: product.archived ? "Reativar" : "Arquivar",
+                                icon: product.archived ? <UnarchiveOutlinedIcon fontSize="small" /> : <ArchiveOutlinedIcon fontSize="small" />,
+                                onClick: () => toggleArchive(product),
+                              },
+                              { label: "Excluir", icon: <DeleteOutlineIcon fontSize="small" />, danger: true, onClick: () => remove(product) },
+                            ]}
+                          />
+                        </Stack>
+                        <Typography variant="body2" sx={{ color: "text.secondary", my: 1 }}>{comboSummary(product, items)}</Typography>
+                        <InfoRow label="Dá para montar" value={`${comboAvailable(product, items, matrix)} combo(s)`} />
+                        <InfoRow label="Custo dos itens" value={money(cost)} />
+                        <InfoRow label="Avulso sairia" value={money(listPrice)} />
+                        <InfoRow
+                          label="Combo"
+                          value={product.suggestedPrice ? `${money(product.suggestedPrice)} · lucro ${money(profit)} (${percent(product.suggestedPrice ? (profit / Number(product.suggestedPrice)) * 100 : 0)})` : "—"}
+                        />
+                      </CardContent>
+                    </Card>
+                  );
+                }
                 const { direct, shelf, consignment, consignmentProfit } = profitsOf(product, settings);
                 const variants = activeVariants(product);
                 const photo = product.photoUrl || variants.find((variant) => variant.photoUrl)?.photoUrl;
@@ -503,12 +577,15 @@ export const Showcase = () => {
       {editing && (
         <FormDialog
           title={editing.id ? `Editar ${editing.name}` : "Novo produto"}
-          fields={fieldsFor(collections)}
+          fields={fieldsFor(collections, items)}
           initial={editing}
           onSubmit={save}
           onClose={() => setEditing(null)}
         >
           {(values) => {
+            if (values.kind === "combo") {
+              return <ComboSummary components={values.components ?? []} price={Number(values.suggestedPrice) || 0} products={items} />;
+            }
             const { direct, shelf, consignment, consignmentProfit } = profitsOf(values, settings);
             if (!Number(values.suggestedPrice)) {
               return null;

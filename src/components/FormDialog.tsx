@@ -40,6 +40,8 @@ export interface FieldDef {
   required?: boolean;
   /** Ocupa a linha inteira. */
   full?: boolean;
+  /** Some do formulário quando devolve true (ex.: campos que não valem para combo). */
+  hidden?: (values: FormValues) => boolean;
   /** Campo personalizado (foto, cores, materiais da marca…). */
   render?: (values: FormValues, setValue: SetValue) => ReactNode;
 }
@@ -201,7 +203,7 @@ export const FormDialog = ({
             gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
           }}
         >
-          {fields.map((field) => (
+          {fields.filter((field) => !field.hidden?.(values)).map((field) => (
             <Box key={field.name} sx={{ gridColumn: field.full ? "1 / -1" : undefined }}>
               <Field field={field} values={values} setValue={setValue} />
             </Box>
