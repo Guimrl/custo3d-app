@@ -42,6 +42,11 @@ export interface FieldDef {
   full?: boolean;
   /** Some do formulário quando devolve true (ex.: campos que não valem para combo). */
   hidden?: (values: FormValues) => boolean;
+  /**
+   * Ao mudar o campo, devolve outros valores a trocar junto (ex.: trocar a
+   * marca limpa o material que ela não vende). Recebe os valores já com a mudança.
+   */
+  onChange?: (value: unknown, values: FormValues) => FormValues | void;
   /** Campo personalizado (foto, cores, materiais da marca…). */
   render?: (values: FormValues, setValue: SetValue) => ReactNode;
 }
@@ -60,9 +65,11 @@ const Field = ({
   if (field.render) {
     return (
       <Box>
-        <Typography variant="body2" sx={{ color: "text.secondary", mb: 1 }}>
-          {field.label}
-        </Typography>
+        {field.label && (
+          <Typography variant="body2" sx={{ color: "text.secondary", mb: 1 }}>
+            {field.label}
+          </Typography>
+        )}
         {field.render(values, setValue)}
         {field.help && (
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
@@ -128,7 +135,11 @@ const Field = ({
       minRows={field.type === "textarea" ? 3 : undefined}
       label={field.label}
       value={field.type === "date" ? toInputDate(value) : (value ?? "")}
-      onChange={(event) => setValue(field.name, event.target.value)}
+      onChange={(event) => {
+        const next = event.target.value;
+        setValue(field.name, next);
+        Object.entries(field.onChange?.(next, { ...values, [field.name]: next }) ?? {}).forEach(([name, extra]) => setValue(name, extra));
+      }}
       placeholder={field.placeholder}
       helperText={field.help}
       required={field.required}
