@@ -167,13 +167,14 @@ const CostField = ({ values, setValue }: { values: FormValues; setValue: (name: 
     <>
       <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
         <NumberField
+          label="Custo por peça"
           suffix="R$"
           placeholder="0,00"
           value={values.unitCost}
           onChange={(value) => setValue("unitCost", value)}
           helperText="Digite ou calcule pela impressão."
         />
-        <Button variant="outlined" startIcon={<CalculateOutlinedIcon />} onClick={() => setOpen(true)} sx={{ whiteSpace: "nowrap", mt: 0.25 }}>
+        <Button variant="outlined" startIcon={<CalculateOutlinedIcon />} onClick={() => setOpen(true)} sx={{ whiteSpace: "nowrap", flexShrink: 0, height: 40 }}>
           {sheet ? "Recalcular" : "Calcular"}
         </Button>
       </Stack>
@@ -238,7 +239,7 @@ const fieldsFor = (collections: string[], products: ProductDoc[]): FieldDef[] =>
     suffix: "R$",
     help: "Vazio = o mesmo da venda direta. O parceiro pode cobrar outro; o repasse sai do que ele cobrar.",
   },
-  { name: "unitCost", label: "Custo por peça", hidden: productOnly, render: (values, setValue) => <CostField values={values} setValue={setValue} /> },
+  { name: "unitCost", label: "", full: true, hidden: productOnly, render: (values, setValue) => <CostField values={values} setValue={setValue} /> },
   {
     hidden: productOnly,
     name: "variants",

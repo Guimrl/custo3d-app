@@ -35,6 +35,9 @@ import type { BrandDoc, ColorMode, Settings, SpoolDoc } from "../lib/types";
 
 const fieldsFor = (brands: BrandDoc[]): FieldDef[] => {
   const brandOf = (values: FormValues) => brands.find((brand) => brand.id === values.brandId);
+  /** Tipo some se não existe no material escolhido daquela marca. */
+  const keepType = (values: FormValues) =>
+    values.materialType && !typesOf(brandOf(values), values.material).includes(values.materialType) ? { materialType: "" } : {};
 
   return [
     {
@@ -47,12 +50,20 @@ const fieldsFor = (brands: BrandDoc[]): FieldDef[] => {
         { value: "", label: values.brand && !values.brandId ? `${values.brand} (sem cadastro)` : "Sem marca" },
         ...brands.map((brand) => ({ value: brand.id, label: brand.name })),
       ],
+      // Nova marca: material e tipo passam a ser os dela.
+      onChange: (_value, values) => {
+        const materials = materialsOf(brandOf(values));
+        const material = materials.includes(values.material) ? values.material : (materials[0] ?? "");
+
+        return { material, ...keepType({ ...values, material }) };
+      },
     },
     {
       name: "material",
       label: "Material",
       type: "select",
       options: (values) => withCurrent(materialsOf(brandOf(values)), values.material),
+      onChange: (_value, values) => keepType(values),
     },
     {
       name: "materialType",
@@ -146,10 +157,17 @@ export const Spools = () => {
   const { items, loading, error, reload } = useResource<SpoolDoc>(
     `/spools${filters.archived ? "?all=true" : ""}`,
   );
-  const { items: brandList } = useResource<BrandDoc>("/brands");
+  const { items: brandList, reload: reloadBrands } = useResource<BrandDoc>("/brands");
   const { confirm } = useFeedback();
   const [lowStockGrams, setLowStockGrams] = useState(150);
   const [editing, setEditing] = useState<FormValues | null>(null);
+  const isEditing = Boolean(editing);
+  // Ao abrir o formulário, busca as marcas de novo: materiais e tipos recém-cadastrados aparecem.
+  useEffect(() => {
+    if (isEditing) {
+      reloadBrands();
+    }
+  }, [isEditing, reloadBrands]);
   const [weighing, setWeighing] = useState<SpoolDoc | null>(null);
 
   /** Tara do carretel; sem ela, a da marca (o campo continua editável na pesagem). */

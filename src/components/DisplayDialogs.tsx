@@ -380,7 +380,9 @@ export const CountDialog = ({
 }) => {
   const { notify } = useFeedback();
   const [dateValue, setDateValue] = useState(today());
-  const [remaining, setRemaining] = useState<Record<string, number | "">>({});
+  // Começa com tudo sobrando: só se altera a cor de onde saiu peça.
+  const allLeft = () => Object.fromEntries(display.stock.map((line) => [line.variantId, line.quantity] as [string, number | ""]));
+  const [remaining, setRemaining] = useState<Record<string, number | "">>(allLeft);
   const [prices, setPrices] = useState<Record<string, number | "">>(() =>
     Object.fromEntries(display.stock.map((line) => [line.variantId, countPriceOf(display, line)])),
   );
@@ -391,21 +393,23 @@ export const CountDialog = ({
   const [error, setError] = useState("");
 
   const rows = display.stock.map((line) => {
-    const left = remaining[line.variantId];
-    const sold = left === "" || left === undefined ? null : line.quantity - Number(left);
+    // Campo apagado conta como não vendido.
+    const typed = remaining[line.variantId];
+    const left = typed === "" || typed === undefined ? line.quantity : Number(typed);
+    const sold = line.quantity - left;
 
     return { line, left, sold, price: Number(prices[line.variantId]) || 0 };
   });
-  const soldPieces = rows.reduce((sum, row) => sum + Math.max(row.sold ?? 0, 0), 0);
-  const customerTotal = round2(rows.reduce((sum, row) => sum + Math.max(row.sold ?? 0, 0) * row.price, 0));
+  const soldPieces = rows.reduce((sum, row) => sum + Math.max(row.sold, 0), 0);
+  const customerTotal = round2(rows.reduce((sum, row) => sum + Math.max(row.sold, 0) * row.price, 0));
   // O que fica conosco: tudo na Matriz; no parceiro, o repasse de cada peça.
-  const total = round2(rows.reduce((sum, row) => sum + Math.max(row.sold ?? 0, 0) * keptPrice(display, row.price), 0));
+  const total = round2(rows.reduce((sum, row) => sum + Math.max(row.sold, 0) * keptPrice(display, row.price), 0));
   const fee = display.partnerOwn && paymentMethod === "card" && chargeCardFee ? round2((total * cardFeePct) / 100) : 0;
-  const cost = round2(rows.reduce((sum, row) => sum + Math.max(row.sold ?? 0, 0) * row.line.unitCost, 0));
+  const cost = round2(rows.reduce((sum, row) => sum + Math.max(row.sold, 0) * row.line.unitCost, 0));
 
   const save = async () => {
     setError("");
-    const invalid = rows.find((row) => row.sold === null || row.sold < 0 || !Number.isInteger(Number(row.left)));
+    const invalid = rows.find((row) => row.sold < 0 || !Number.isInteger(row.left));
     if (invalid) {
       setError(`Informe quantas peças de ${invalid.line.productName} ${invalid.line.variantName} sobraram (de 0 a ${invalid.line.quantity}).`);
 
@@ -448,22 +452,22 @@ export const CountDialog = ({
       </FieldGrid>
 
       <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }}>
-        <Typography variant="subtitle2">Quanto sobrou de cada cor?</Typography>
-        <Button size="small" onClick={() => setRemaining(Object.fromEntries(display.stock.map((line) => [line.variantId, line.quantity])))}>
-          Nada vendido
+        <Typography variant="subtitle2">Quanto sobrou de cada cor? Altere só onde saiu peça.</Typography>
+        <Button size="small" onClick={() => setRemaining(allLeft())}>
+          Desfazer alterações
         </Button>
       </Stack>
       {rows.map((row) => (
         <Stack key={row.line.variantId} direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { sm: "center" }, pb: 1, borderBottom: 1, borderColor: "divider" }}>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography variant="body2">{row.line.productName} <Box component="span" sx={{ color: "text.secondary" }}>{row.line.variantName}</Box></Typography>
-            <Typography variant="caption" sx={{ color: row.sold !== null && row.sold < 0 ? "error.main" : "text.secondary" }}>
+            <Typography variant="caption" sx={{ color: row.sold < 0 ? "error.main" : "text.secondary" }}>
               Tinha {row.line.quantity}
-              {row.sold !== null && (row.sold < 0 ? " · sobrou mais do que tinha" : ` · vendeu ${row.sold}`)}
+              {row.sold < 0 ? " · sobrou mais do que tinha" : row.sold > 0 ? ` · vendeu ${row.sold}` : " · nada vendido"}
             </Typography>
           </Box>
           <Stack direction="row" spacing={1}>
-            <NumberField label="Sobrou" step={1} max={row.line.quantity} value={row.left ?? ""} onChange={(value) => setRemaining((current) => ({ ...current, [row.line.variantId]: value }))} sx={{ width: 110 }} fullWidth={false} />
+            <NumberField label="Sobrou" step={1} max={row.line.quantity} value={remaining[row.line.variantId] ?? ""} onChange={(value) => setRemaining((current) => ({ ...current, [row.line.variantId]: value }))} sx={{ width: 110 }} fullWidth={false} />
             <NumberField label={display.partnerOwn ? "Preço" : "Ele vendeu a"} helperText={display.partnerOwn ? undefined : `repasse ${money(keptPrice(display, row.price))}`} suffix="R$" value={prices[row.line.variantId] ?? ""} onChange={(value) => setPrices((current) => ({ ...current, [row.line.variantId]: value }))} sx={{ width: 130 }} fullWidth={false} />
           </Stack>
         </Stack>

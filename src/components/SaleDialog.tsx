@@ -2,6 +2,7 @@ import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Checkbox,
@@ -18,11 +19,11 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { api, ApiError, errorMessage } from "../api";
 import { round2 } from "../lib/calc";
 import { money, today } from "../lib/format";
-import { activeVariants, comboSummary, isCombo } from "../lib/products";
+import { activeVariants, comboAvailable, comboSummary, isCombo } from "../lib/products";
 import { PAYMENT_LABELS, prorate } from "../lib/sales";
 import type { PaymentMethod, ProductDoc, SaleDoc, SaleInput } from "../lib/types";
 import { FieldGrid, NumberField } from "./common";
@@ -87,6 +88,16 @@ export const SaleDialog = ({ products, allProducts = products, available, cardFe
   const [error, setError] = useState("");
 
   const productOf = (line: Line) => products.find((item) => item.id === line.productId);
+  /** Peças na Matriz de um produto (todas as cores) ou quantos combos dá para montar. */
+  const stockOf = (product: ProductDoc) =>
+    isCombo(product)
+      ? comboAvailable(product, allProducts, available)
+      : activeVariants(product).reduce((sum, variant) => sum + (available.get(variant.id ?? "") ?? 0), 0);
+  // Lista da busca: sem arquivados, em ordem alfabética (ignora maiúsculas e acentos).
+  const options = useMemo(
+    () => products.filter((product) => !product.archived).sort((a, b) => a.name.localeCompare(b.name, "pt", { sensitivity: "base" })),
+    [products],
+  );
   const catalog = (id: string) => allProducts.find((item) => item.id === id);
   /** Peças de cada cor que a linha tira do estoque (no combo, as de cada item). */
   const needsOf = (line: Line): [string, number][] => {
@@ -204,23 +215,32 @@ export const SaleDialog = ({ products, allProducts = products, available, cardFe
             return (
               <Box key={line.key} sx={{ pb: 1.5, borderBottom: 1, borderColor: "divider" }}>
                 <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { sm: "flex-start" } }}>
-                  <TextField
-                    select
-                    label="Produto"
-                    value={line.productId}
+                  <Autocomplete
+                    options={options}
+                    value={product ?? null}
                     sx={{ flex: 2, minWidth: 0 }}
-                    onChange={(event) => {
-                      const fresh = lineFor(products, event.target.value);
+                    getOptionLabel={(item) => item.name}
+                    isOptionEqualToValue={(item, chosen) => item.id === chosen.id}
+                    noOptionsText="Nenhum produto com esse nome"
+                    onChange={(_event, chosen) => {
+                      const fresh = lineFor(products, chosen?.id ?? "");
                       updateLine(line.key, { productId: fresh.productId, variantId: fresh.variantId, unitPrice: fresh.unitPrice, choices: {} });
                     }}
-                  >
-                    {products.map((item) => (
-                      <MenuItem key={item.id} value={item.id}>
-                        {item.name}
-                        {isCombo(item) ? " · combo" : item.collectionName ? ` · ${item.collectionName}` : ""}
-                      </MenuItem>
-                    ))}
-                  </TextField>
+                    renderOption={({ key, ...props }, item) => (
+                      <Box component="li" key={key} {...props} sx={{ display: "flex", justifyContent: "space-between", gap: 1 }}>
+                        <span>
+                          {item.name}
+                          <Box component="span" sx={{ color: "text.secondary" }}>
+                            {isCombo(item) ? " · combo" : item.collectionName ? ` · ${item.collectionName}` : ""}
+                          </Box>
+                        </span>
+                        <Typography variant="caption" sx={{ color: stockOf(item) ? "text.secondary" : "warning.main", whiteSpace: "nowrap" }}>
+                          {isCombo(item) ? `dá para montar ${stockOf(item)}` : `${stockOf(item)} na Matriz`}
+                        </Typography>
+                      </Box>
+                    )}
+                    renderInput={(params) => <TextField {...params} label="Produto" placeholder="Digite para buscar" />}
+                  />
                   {!combo && (
                     <TextField
                       select
