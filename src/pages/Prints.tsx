@@ -310,7 +310,14 @@ export const Prints = () => {
                         </Typography>
                       </Stack>
                     </TableCell>
-                    <TableCell align="right">{hours(print.printHours)}</TableCell>
+                    <TableCell align="right">
+                      {hours(print.printHours)}
+                      {(print.plates?.length ?? 0) > 1 && (
+                        <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                          {print.plates?.length} placas
+                        </Typography>
+                      )}
+                    </TableCell>
                     <TableCell align="right">{print.quantity}</TableCell>
                     <TableCell align="right">{money(unitCost)}</TableCell>
                     <TableCell align="right">{salePrice ? money(salePrice) : "—"}</TableCell>

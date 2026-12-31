@@ -81,7 +81,7 @@ const Field = ({
   }
 
   if (field.type === "switch") {
-    return (
+    const toggle = (
       <FormControlLabel
         label={field.label}
         control={
@@ -92,6 +92,15 @@ const Field = ({
         }
       />
     );
+
+    return field.help ? (
+      <Box>
+        {toggle}
+        <Typography variant="caption" sx={{ display: "block", color: "text.secondary", mt: -0.5 }}>
+          {field.help}
+        </Typography>
+      </Box>
+    ) : toggle;
   }
 
   if (field.type === "number") {

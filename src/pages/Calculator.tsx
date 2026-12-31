@@ -14,6 +14,8 @@ import {
   Paper,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
 import { useEffect, useMemo, useState } from "react";
@@ -22,13 +24,15 @@ import { api, errorMessage } from "../api";
 import { colorsOf, ColorSwatch } from "../components/ColorSwatch";
 import { FieldGrid, Loading, NumberField, Section, TimeField } from "../components/common";
 import { useFeedback } from "../components/FeedbackProvider";
+import { FilamentRow, LineCost, LineRow } from "../components/FilamentRow";
 import { PageHeader } from "../components/PageHeader";
 import { PhotoField } from "../components/Photo";
+import { PlatesEditor } from "../components/PlatesEditor";
 import { PricingPanel } from "../components/PricingPanel";
 import { ProductionSection } from "../components/ProductionSection";
-import { calculateCost, spoolPricePerGram, supplyUnitCost } from "../lib/calc";
+import { calculateCost, combinePlates, dominantEnergyPct, platesEnergyPct, spoolPricePerGram, supplyUnitCost } from "../lib/calc";
 import { followLotQuantity, isCombo } from "../lib/products";
-import { grams, money, percent, toInputDate, today } from "../lib/format";
+import { grams, hours, money, percent, toInputDate, today } from "../lib/format";
 import type {
   CostSheet,
   EquipmentDoc,
@@ -37,6 +41,7 @@ import type {
   PrintInput,
   PrintSupply,
   ProductDoc,
+  FilamentTypeDoc,
   Settings,
   SpoolDoc,
   SupplyDoc,
@@ -45,6 +50,7 @@ import type {
 interface LoadedData {
   settings: Settings;
   equipment: EquipmentDoc[];
+  filamentTypes: FilamentTypeDoc[];
   spools: SpoolDoc[];
   supplies: SupplyDoc[];
   products: ProductDoc[];
@@ -57,12 +63,14 @@ const BLANK_FORM: FormState = {
   customer: "",
   printerId: "",
   dryerId: "",
+  plateId: "",
   printHours: 0,
   dryHours: 0,
   laborMinutes: 0,
   quantity: 1,
   extraCost: 0,
   filaments: [{ spoolId: "", grams: 0 }],
+  plates: [],
   supplies: [],
   salePrice: "",
   photoUrl: "",
@@ -77,25 +85,26 @@ const BLANK_FORM: FormState = {
 const findById = <T extends { id: string }>(list: T[], id?: string | null) =>
   list.find((item) => item.id === id);
 
-/** Uma linha de filamento/material: seletor, quantidade, custo e remover. */
-const LineRow = ({ children }: { children: React.ReactNode }) => (
-  <Box
-    sx={{
-      display: "grid",
-      gridTemplateColumns: { xs: "minmax(0, 1fr) 110px auto", sm: "minmax(0, 1fr) 120px 90px auto" },
-      gap: 1,
-      alignItems: "center",
-      mb: 1.5,
-    }}
-  >
+/** Placa que vem escolhida: a marcada como padrão (ou a primeira em uso). */
+const defaultPlate = (equipment: EquipmentDoc[]) => {
+  const plates = equipment.filter((item) => item.type === "plate" && item.active !== false);
+
+  return plates.find((plate) => plate.isDefault) ?? plates[0];
+};
+
+/** Consumo (%) de um carretel: o dele, se informado; senão, o do tipo de filamento. */
+const spoolEnergyPct = (spool: SpoolDoc | undefined, types: FilamentTypeDoc[]) =>
+  spool ? spool.energyPct || types.find((type) => type.name.toLowerCase() === spool.material?.toLowerCase())?.energyPct || null : null;
+
+/** Tempo e filamentos da impressão: a soma das placas ou o que foi informado direto. */
+const usedOf = (form: FormState) =>
+  form.plates?.length ? combinePlates(form.plates) : { printHours: form.printHours, filaments: form.filaments };
+
+/** Uma linha da seção de máquinas: o equipamento e, ao lado, o tempo dele. */
+const MachineRow = ({ children }: { children: React.ReactNode }) => (
+  <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 1fr) minmax(0, 1fr)" }, alignItems: "start" }}>
     {children}
   </Box>
-);
-
-const LineCost = ({ value }: { value: number }) => (
-  <Typography variant="body2" sx={{ textAlign: "right", fontWeight: 500, display: { xs: "none", sm: "block" } }}>
-    {money(value)}
-  </Typography>
 );
 
 /** O que a conta de custo devolve para o cadastro do produto. */
@@ -135,7 +144,7 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
   const params = useParams();
   const id = costOnly ? undefined : params.id;
   const navigate = useNavigate();
-  const { notify } = useFeedback();
+  const { notify, confirm } = useFeedback();
   const [data, setData] = useState<LoadedData | null>(null);
   const [form, setForm] = useState<FormState>(BLANK_FORM);
   const [error, setError] = useState("");
@@ -148,14 +157,15 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
   useEffect(() => {
     const load = async () => {
       try {
-        const [settings, equipment, spools, supplies, products] = await Promise.all([
+        const [settings, equipment, filamentTypes, spools, supplies, products] = await Promise.all([
           api.get<Settings>("/settings"),
           api.get<EquipmentDoc[]>("/equipment"),
+          api.get<FilamentTypeDoc[]>("/filament-types"),
           api.get<SpoolDoc[]>("/spools"),
           api.get<SupplyDoc[]>("/supplies"),
           api.get<ProductDoc[]>("/products"),
         ]);
-        setData({ settings, equipment, spools, supplies, products });
+        setData({ settings, equipment, filamentTypes, spools, supplies, products });
 
         if (id) {
           const print = await api.get<PrintDoc>(`/prints/${id}`);
@@ -164,12 +174,14 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
             ...print,
             printerId: print.printerId || "",
             dryerId: print.dryerId || "",
+            plateId: print.plateId || "",
             salePrice: print.salePrice || "",
             // Impressões antigas sem data de orçamento usam a data de cadastro.
             quotedAt: toInputDate(print.quotedAt ?? print.createdAt),
             soldAt: toInputDate(print.soldAt),
             productId: print.productId || "",
             producedUnits: print.producedUnits ?? [],
+            plates: print.plates ?? [],
           });
           setProductionRecorded(Boolean(print.productionMovementIds?.length));
           setFilamentDeducted(print.stockDeducted && print.deductFilament !== false);
@@ -181,16 +193,20 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
             ...BLANK_FORM,
             name: costOnly?.initialName ?? "",
             printerId: printer?.id || "",
+            plateId: defaultPlate(equipment)?.id || "",
             quotedAt: today(),
             ...(sheet && {
               quantity: sheet.quantity,
               printerId: sheet.printerId ?? "",
               dryerId: sheet.dryerId ?? "",
+              // Ficha antiga, sem placa: fica com a padrão.
+              plateId: sheet.plateId ?? defaultPlate(equipment)?.id ?? "",
               printHours: sheet.printHours,
               dryHours: sheet.dryHours,
               laborMinutes: sheet.laborMinutes,
               extraCost: sheet.extraCost,
               filaments: sheet.filaments.map((filament) => ({ spoolId: filament.spoolId ?? "", label: filament.label, grams: filament.grams, pricePerGram: filament.pricePerGram })),
+              plates: (sheet.plates ?? []).map((item) => ({ ...item, filaments: item.filaments.map((filament) => ({ ...filament, spoolId: filament.spoolId ?? "" })) })),
               supplies: sheet.supplies.map((usedSupply) => ({ supplyId: usedSupply.supplyId ?? "", label: usedSupply.label, qty: usedSupply.qty, unit: usedSupply.unit, unitCost: usedSupply.unitCost })),
             }),
           });
@@ -211,17 +227,26 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
       return null;
     }
 
+    const { printHours, filaments } = usedOf(form);
+    const energyPctOf = (rows: PrintFilament[]) => dominantEnergyPct(
+      rows.map((filament) => ({ grams: filament.grams, energyPct: spoolEnergyPct(findById(data.spools, filament.spoolId), data.filamentTypes) })),
+    );
+
     return calculateCost({
       settings: data.settings,
       printer: findById(data.equipment, form.printerId),
       dryer: findById(data.equipment, form.dryerId),
-      printHours: form.printHours,
+      plate: findById(data.equipment, form.plateId),
+      energyPct: form.plates?.length
+        ? platesEnergyPct(form.plates.map((item) => ({ hours: item.hours, energyPct: energyPctOf(item.filaments) })))
+        : energyPctOf(filaments),
+      printHours,
       dryHours: form.dryerId ? form.dryHours : 0,
       laborMinutes: form.laborMinutes,
       quantity: form.quantity,
       extraCost: form.extraCost,
       // Carretel ainda existe: preço atual; senão, a "foto" salva na impressão.
-      filaments: form.filaments.map((filament) => {
+      filaments: filaments.map((filament) => {
         const spool = findById(data.spools, filament.spoolId);
 
         return { grams: filament.grams, pricePerGram: spool ? spoolPricePerGram(spool) : filament.pricePerGram };
@@ -260,11 +285,50 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
   const updateSupply = (position: number, patch: Partial<PrintSupply>) =>
     setField("supplies", form.supplies.map((usedSupply, index) => (index === position ? { ...usedSupply, ...patch } : usedSupply)));
 
+  const plates = form.plates ?? [];
+  const byPlates = plates.length > 0;
+  const used = usedOf(form);
+
+  /** Troca entre "por cores" e "por placas" levando junto o que já foi preenchido. */
+  const changeMode = async (toPlates: boolean) => {
+    if (toPlates === byPlates) {
+      return;
+    }
+    if (toPlates) {
+      setField("plates", [{ name: "", hours: form.printHours, filaments: form.filaments }]);
+
+      return;
+    }
+    const confirmed = plates.length < 2 || await confirm({
+      title: "Juntar as placas?",
+      message: "O tempo e os gramas viram um total só, e a divisão por placas se perde.",
+      confirmLabel: "Juntar",
+    });
+    if (confirmed) {
+      setForm((current) => ({ ...current, ...usedOf(current), plates: [] }));
+    }
+  };
+
   const printers = data.equipment.filter((equipment) => equipment.type === "printer");
   const dryers = data.equipment.filter((equipment) => equipment.type === "dryer");
+  // Placas em uso (e a desta impressão, mesmo que tenha saído de uso).
+  const bedPlates = data.equipment.filter((equipment) => equipment.type === "plate" && (equipment.active !== false || equipment.id === form.plateId));
+  const plate = findById(data.equipment, form.plateId);
+  /** Material que manda no consumo (o de mais gramas), para explicar a conta. */
+  const mainSpool = [...used.filaments]
+    .filter((filament) => spoolEnergyPct(findById(data.spools, filament.spoolId), data.filamentTypes))
+    .sort((a, b) => (Number(b.grams) || 0) - (Number(a.grams) || 0))
+    .map((filament) => findById(data.spools, filament.spoolId))[0];
+  // Por placas, o material conta na proporção do tempo: tira o tipo de placa do consumo final.
+  const materialPct = byPlates
+    ? Math.round((result.energyPct ?? 100) / ((plate?.energyPct || 100) / 100))
+    : spoolEnergyPct(mainSpool, data.filamentTypes) ?? 100;
   const isDone = form.status === "concluida";
 
   const deductFilament = form.deductFilament !== false;
+  /** Carretéis em que falta filamento para esta impressão (somando todas as placas). */
+  const overStock = costOnly || !deductFilament ? [] : data.spools.filter((spool) =>
+    used.filaments.reduce((sum, filament) => sum + (filament.spoolId === spool.id ? Number(filament.grams) || 0 : 0), 0) > spool.remainingGrams);
 
   const stockMessage = (complete: boolean) => {
     if (!complete) {
@@ -296,6 +360,7 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
     try {
       const body = {
         ...form,
+        ...used,
         status: complete || isDone ? "concluida" : "orcamento",
         // Data de venda vazia = ainda não vendido (null limpa uma venda marcada antes).
         soldAt: form.soldAt || null,
@@ -339,13 +404,27 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
     if (!costOnly) {
       return;
     }
-    const colors = [...new Set(form.filaments.flatMap((filament) => {
+    const colors = [...new Set(used.filaments.flatMap((filament) => {
       const spool = findById(data.spools, filament.spoolId);
 
       return spool && Number(filament.grams) > 0 ? [colorsOf(spool)[0]] : [];
     }))];
     const printer = findById(data.equipment, form.printerId);
     const dryer = form.dryerId ? findById(data.equipment, form.dryerId) : undefined;
+    const usedPlate = findById(data.equipment, form.plateId);
+    const sheetFilaments = (rows: PrintFilament[]) => rows
+      .filter((filament) => Number(filament.grams) > 0)
+      .map((filament) => {
+        const spool = findById(data.spools, filament.spoolId);
+
+        return {
+          spoolId: spool?.id ?? filament.spoolId ?? undefined,
+          label: spool ? [spool.material, spool.materialType, spool.color, spool.brand].filter(Boolean).join(" ") : filament.label || "Carretel removido",
+          colors: spool ? colorsOf(spool) : undefined,
+          grams: Number(filament.grams),
+          pricePerGram: spool ? spoolPricePerGram(spool) : filament.pricePerGram || 0,
+        };
+      });
     const sheet: CostSheet = {
       calculatedAt: new Date().toISOString(),
       quantity: Number(form.quantity) || 1,
@@ -353,23 +432,16 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
       printerName: printer?.name,
       dryerId: dryer?.id,
       dryerName: dryer?.name,
-      printHours: Number(form.printHours) || 0,
+      plateId: usedPlate?.id,
+      plateName: usedPlate?.name,
+      plateFinish: usedPlate?.finish,
+      energyPct: result.energyPct,
+      printHours: Number(used.printHours) || 0,
       dryHours: dryer ? Number(form.dryHours) || 0 : 0,
       laborMinutes: Number(form.laborMinutes) || 0,
       extraCost: Number(form.extraCost) || 0,
-      filaments: form.filaments
-        .filter((filament) => Number(filament.grams) > 0)
-        .map((filament) => {
-          const spool = findById(data.spools, filament.spoolId);
-
-          return {
-            spoolId: spool?.id ?? filament.spoolId ?? undefined,
-            label: spool ? [spool.material, spool.materialType, spool.color, spool.brand].filter(Boolean).join(" ") : filament.label || "Carretel removido",
-            colors: spool ? colorsOf(spool) : undefined,
-            grams: Number(filament.grams),
-            pricePerGram: spool ? spoolPricePerGram(spool) : filament.pricePerGram || 0,
-          };
-        }),
+      filaments: sheetFilaments(used.filaments),
+      plates: plates.map((item) => ({ name: item.name, hours: Number(item.hours) || 0, filaments: sheetFilaments(item.filaments) })),
       supplies: form.supplies
         .filter((usedSupply) => Number(usedSupply.qty) > 0)
         .map((usedSupply) => {
@@ -468,7 +540,7 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
                 min={1}
                 value={form.quantity}
                 onChange={(value) => changeLotQuantity(Number(value) || 0)}
-                helperText="Quantas peças saem desta impressão"
+                helperText={byPlates ? "Peças prontas somando todas as placas" : "Quantas peças saem desta impressão"}
               />
               {!costOnly && (
                 <>
@@ -505,118 +577,158 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
             />
           )}
 
+          <Section title="Como quer informar o tempo e o filamento?">
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              color="primary"
+              aria-label="Forma do orçamento"
+              value={byPlates ? "plates" : "colors"}
+              onChange={(_, mode: "plates" | "colors" | null) => mode && changeMode(mode === "plates")}
+            >
+              <ToggleButton value="colors">Por cores</ToggleButton>
+              <ToggleButton value="plates">Por placas</ToggleButton>
+            </ToggleButtonGroup>
+            <Typography variant="caption" sx={{ display: "block", mt: 1, color: "text.secondary" }}>
+              {byPlates
+                ? "Cada placa tem o próprio tempo e filamento; o total é somado no final. Pode repetir a mesma cor em várias placas."
+                : "Um tempo só para tudo e todas as cores numa lista."}
+            </Typography>
+          </Section>
+
           <Section title="Máquina e tempo">
             {!printers.length && (
               <Alert severity="warning" sx={{ mb: 2 }}>
                 Cadastre uma impressora em Equipamentos para incluir energia e desgaste.
               </Alert>
             )}
-            <FieldGrid minWidth={260}>
-              <TextField
-                select
-                label="Impressora"
-                value={form.printerId ?? ""}
-                onChange={(event) => setField("printerId", event.target.value)}
-              >
-                <MenuItem value="">Nenhuma</MenuItem>
-                {printers.map((printer) => (
-                  <MenuItem key={printer.id} value={printer.id}>{printer.name}</MenuItem>
-                ))}
-              </TextField>
-              <TimeField label="Impressão" value={form.printHours} onChange={(value) => setField("printHours", value)} />
-              <TextField
-                select
-                label="Secadora de filamento"
-                value={form.dryerId ?? ""}
-                onChange={(event) => setField("dryerId", event.target.value)}
-              >
-                <MenuItem value="">Não usei</MenuItem>
-                {dryers.map((dryer) => (
-                  <MenuItem key={dryer.id} value={dryer.id}>{dryer.name}</MenuItem>
-                ))}
-              </TextField>
-              {form.dryerId && (
-                <TimeField label="Secagem" value={form.dryHours} onChange={(value) => setField("dryHours", value)} />
-              )}
-              <NumberField
-                label="Trabalho manual"
-                suffix="min"
-                value={form.laborMinutes}
-                onChange={(value) => setField("laborMinutes", Number(value) || 0)}
-                helperText="Pós-processo, montagem, pintura"
-              />
-              <NumberField
-                label="Outros custos"
-                suffix="R$"
-                value={form.extraCost}
-                onChange={(value) => setField("extraCost", Number(value) || 0)}
-                helperText="Frete, avulsos…"
-              />
-            </FieldGrid>
+            <Stack spacing={2}>
+              <MachineRow>
+                <TextField
+                  select
+                  label="Impressora"
+                  value={form.printerId ?? ""}
+                  onChange={(event) => setField("printerId", event.target.value)}
+                >
+                  <MenuItem value="">Nenhuma</MenuItem>
+                  {printers.map((printer) => (
+                    <MenuItem key={printer.id} value={printer.id}>{printer.name}</MenuItem>
+                  ))}
+                </TextField>
+                {byPlates ? (
+                  <Typography variant="body2" sx={{ color: "text.secondary", alignSelf: "center" }}>
+                    Tempo de impressão: <b>{hours(used.printHours)}</b> (soma das placas, logo abaixo)
+                  </Typography>
+                ) : (
+                  <TimeField label="Impressão" value={form.printHours} onChange={(value) => setField("printHours", value)} />
+                )}
+              </MachineRow>
+              <MachineRow>
+                <TextField
+                  select
+                  label="Tipo de placa"
+                  value={form.plateId ?? ""}
+                  onChange={(event) => setField("plateId", event.target.value)}
+                  helperText={bedPlates.length ? undefined : "Cadastre suas placas em Equipamentos."}
+                >
+                  <MenuItem value="">Sem placa</MenuItem>
+                  {bedPlates.map((item) => (
+                    <MenuItem key={item.id} value={item.id}>
+                      {item.name}
+                      {item.finish ? ` · ${item.finish}` : ""}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <Typography variant="body2" sx={{ color: "text.secondary", alignSelf: "center" }}>
+                  Consumo da impressora: <b>{materialPct}%</b>
+                  {byPlates ? " (média das placas)" : mainSpool ? ` (${mainSpool.energyPct ? "carretel" : mainSpool.material})` : " (padrão)"}
+                  {plate ? <> × <b>{plate.energyPct ?? 100}%</b> (placa)</> : null} = <b>{result.energyPct ?? 100}%</b>
+                </Typography>
+              </MachineRow>
+              <MachineRow>
+                <TextField
+                  select
+                  label="Secadora de filamento"
+                  value={form.dryerId ?? ""}
+                  onChange={(event) => setField("dryerId", event.target.value)}
+                >
+                  <MenuItem value="">Não usei</MenuItem>
+                  {dryers.map((dryer) => (
+                    <MenuItem key={dryer.id} value={dryer.id}>{dryer.name}</MenuItem>
+                  ))}
+                </TextField>
+                {form.dryerId ? (
+                  <TimeField label="Secagem" value={form.dryHours} onChange={(value) => setField("dryHours", value)} />
+                ) : <Box />}
+              </MachineRow>
+              <MachineRow>
+                <NumberField
+                  label="Trabalho manual"
+                  suffix="min"
+                  value={form.laborMinutes}
+                  onChange={(value) => setField("laborMinutes", Number(value) || 0)}
+                  helperText="Pós-processo, montagem, pintura"
+                />
+                <NumberField
+                  label="Outros custos"
+                  suffix="R$"
+                  value={form.extraCost}
+                  onChange={(value) => setField("extraCost", Number(value) || 0)}
+                  helperText="Frete, avulsos…"
+                />
+              </MachineRow>
+            </Stack>
           </Section>
 
           <Section
-            title="Filamento usado"
-            subtitle="O fatiador (Bambu Studio, Orca, Cura) mostra os gramas por cor. Some purga/torre na cor correspondente."
-            action={
+            title={byPlates ? "Placas" : "Filamento usado"}
+            subtitle={byPlates
+              ? "O fatiador mostra o tempo e os gramas de cada placa."
+              : "O fatiador (Bambu Studio, Orca, Cura) mostra os gramas por cor. Some purga/torre na cor correspondente."}
+            action={byPlates ? undefined : (
               <Button size="small" startIcon={<AddIcon />} onClick={() => setField("filaments", [...form.filaments, { spoolId: "", grams: 0 }])}>
                 Carretel
               </Button>
-            }
+            )}
           >
             {!data.spools.length && <Alert severity="warning" sx={{ mb: 2 }}>Nenhum carretel cadastrado.</Alert>}
-            {form.filaments.map((filament, index) => {
-              const spool = findById(data.spools, filament.spoolId);
-              const pricePerGram = spool ? spoolPricePerGram(spool) : filament.pricePerGram || 0;
-              const isOverStock = !costOnly && deductFilament && spool !== undefined && Number(filament.grams) > spool.remainingGrams;
+            {byPlates ? (
+              <PlatesEditor plates={plates} spools={data.spools} onChange={(next) => setField("plates", next)} />
+            ) : (
+              form.filaments.map((filament, index) => (
+                <FilamentRow
+                  key={index}
+                  filament={filament}
+                  spools={data.spools}
+                  onChange={(patch) => updateFilament(index, patch)}
+                  onRemove={() => setField("filaments", form.filaments.filter((_, position) => position !== index))}
+                />
+              ))
+            )}
+            {byPlates && (
+              <Paper variant="outlined" sx={{ p: 2, mt: 2 }}>
+                <Typography variant="body2" sx={{ fontWeight: 600, mb: used.filaments.length ? 1 : 0 }}>
+                  Total: {hours(used.printHours)} · {grams(result.filamentGrams)} em {plates.length} {plates.length === 1 ? "placa" : "placas"}
+                </Typography>
+                {used.filaments.filter((filament) => filament.spoolId || filament.label).map((filament, index) => {
+                  const spool = findById(data.spools, filament.spoolId);
 
-              return (
-                <Box key={index}>
-                  <LineRow>
-                    <TextField
-                      select
-                      label="Carretel"
-                      value={filament.spoolId ?? ""}
-                      onChange={(event) => updateFilament(index, { spoolId: event.target.value })}
-                    >
-                      <MenuItem value="">
-                        {filament.label ? `${filament.label} (carretel removido)` : "Escolha o carretel…"}
-                      </MenuItem>
-                      {data.spools.map((option) => (
-                        <MenuItem key={option.id} value={option.id}>
-                          <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}>
-                            <ColorSwatch item={option} />
-                            <Typography variant="body2" noWrap>
-                              {option.material} {option.color} {option.brand ? `· ${option.brand}` : ""} — resta{" "}
-                              {grams(option.remainingGrams)} · {money(spoolPricePerGram(option) * 1000)}/kg
-                            </Typography>
-                          </Stack>
-                        </MenuItem>
-                      ))}
-                    </TextField>
-                    <NumberField
-                      label="Gramas"
-                      suffix="g"
-                      value={filament.grams || ""}
-                      onChange={(value) => updateFilament(index, { grams: Number(value) || 0 })}
-                    />
-                    <LineCost value={(Number(filament.grams) || 0) * pricePerGram} />
-                    <IconButton
-                      size="small"
-                      aria-label="Remover"
-                      onClick={() => setField("filaments", form.filaments.filter((_, position) => position !== index))}
-                    >
-                      <CloseIcon fontSize="small" />
-                    </IconButton>
-                  </LineRow>
-                  {isOverStock && (
-                    <Typography variant="caption" sx={{ color: "warning.main", display: "block", mt: -1, mb: 1.5 }}>
-                      Só restam {grams(spool.remainingGrams)} nesse carretel.
-                    </Typography>
-                  )}
-                </Box>
-              );
-            })}
+                  return (
+                    <Stack key={index} direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                      <ColorSwatch item={spool ?? filament} size={12} />
+                      <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                        {spool ? [spool.material, spool.color, spool.brand].filter(Boolean).join(" ") : filament.label}: {grams(filament.grams)}
+                      </Typography>
+                    </Stack>
+                  );
+                })}
+              </Paper>
+            )}
+            {overStock.map((spool) => (
+              <Typography key={spool.id} variant="caption" sx={{ color: "warning.main", display: "block", mt: 1 }}>
+                Só restam {grams(spool.remainingGrams)} no carretel {[spool.material, spool.color].filter(Boolean).join(" ")}.
+              </Typography>
+            ))}
             {!costOnly && (
               <>
                 <FormControlLabel
