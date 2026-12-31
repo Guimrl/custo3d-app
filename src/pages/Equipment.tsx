@@ -21,45 +21,74 @@ import { EmptyState, Section } from "../components/common";
 import { useFeedback } from "../components/FeedbackProvider";
 import { FilterBar } from "../components/FilterBar";
 import { FormDialog, type FieldDef, type FormValues } from "../components/FormDialog";
+import { PaidOffChip, PaybackBar } from "../components/Payback";
 import { PageHeader } from "../components/PageHeader";
 import { Photo, PhotoField } from "../components/Photo";
 import { RowActions } from "../components/RowActions";
 import { matches, uniqueSorted, useFilters } from "../hooks/useFilters";
 import { useResource } from "../hooks/useResource";
 import { equipmentHourlyCost } from "../lib/calc";
-import { date, money, today } from "../lib/format";
+import { date, decimal, money, today } from "../lib/format";
 import type { EquipmentDoc, EquipmentType } from "../lib/types";
 
-/** Só impressora tem "manutenção por hora". */
+const PLACEHOLDERS: Record<EquipmentType, string> = {
+  printer: "Ex.: Bambu Lab A1",
+  dryer: "Ex.: Sunlu S2",
+  plate: "Ex.: PEI texturizada",
+};
+
+/** Só impressora tem "manutenção por hora"; placa tem acabamento e ajuste de consumo em vez de watts. */
 const fieldsFor = (type: EquipmentType): FieldDef[] => [
   {
     name: "name",
     label: "Nome / modelo",
     required: true,
     full: true,
-    placeholder: type === "printer" ? "Ex.: Bambu Lab A1" : "Ex.: Sunlu S2",
+    placeholder: PLACEHOLDERS[type],
   },
   { name: "brand", label: "Marca" },
+  ...(type === "plate"
+    ? [{ name: "finish", label: "Acabamento na peça", placeholder: "Ex.: estrelas, fibra de carbono, texturizada" } satisfies FieldDef]
+    : []),
   { name: "price", label: "Valor pago", type: "number", suffix: "R$", required: true },
   {
     name: "lifespanHours",
     label: "Vida útil estimada",
     type: "number",
     suffix: "h",
-    help: "Em quantas horas de uso ela \"se paga\". Impressoras: 3.000–8.000 h.",
+    help: type === "plate"
+      ? "Horas de impressão até precisar trocar (PEI: 1.000–3.000 h)."
+      : "Horas de uso até precisar trocar. Impressoras: 3.000–8.000 h.",
   },
-  {
-    name: "powerWatts",
-    label: "Consumo médio",
-    type: "number",
-    suffix: "W",
-    help: "Média real durante o uso, não a potência da fonte.",
-  },
+  ...(type === "plate"
+    ? [{
+      name: "energyPct",
+      label: "Consumo da impressora com ela",
+      type: "number",
+      suffix: "%",
+      help: "100% = normal. Placa fria (mesa mais fria) gasta menos: uns 70%.",
+    } satisfies FieldDef]
+    : [{
+      name: "powerWatts",
+      label: "Consumo médio",
+      type: "number",
+      suffix: "W",
+      help: "Média real durante o uso, não a potência da fonte.",
+    } satisfies FieldDef]),
   ...(type === "printer"
-    ? [{ name: "maintenancePerHour", label: "Manutenção", type: "number", suffix: "R$/h", help: "Bicos, correias, PEI… por hora." } satisfies FieldDef]
+    ? [{ name: "maintenancePerHour", label: "Manutenção", type: "number", suffix: "R$/h", help: "Bicos, correias… por hora." } satisfies FieldDef]
     : []),
   { name: "purchaseDate", label: "Data da compra", type: "date" },
+  {
+    name: "hoursBeforeApp",
+    label: type === "dryer" ? "Horas de secagem antes do app" : "Horas de impressão antes do app",
+    type: "number",
+    suffix: "h",
+    help: "Uso de antes de registrar as impressões aqui. Entra no quanto já se pagou.",
+  },
   { name: "active", label: "Em uso", type: "switch" },
+  ...(type === "plate" ? [{ name: "isDefault", label: "Placa padrão (vem escolhida ao calcular)", type: "switch" } satisfies FieldDef] : []),
+  { name: "paidOff", label: "Marcar como pago à mão", type: "switch", help: "A etiqueta liga sozinha quando o desgaste cobrado nas peças cobre o valor." },
   {
     name: "photoUrl",
     label: "Foto",
@@ -71,21 +100,30 @@ const fieldsFor = (type: EquipmentType): FieldDef[] => [
   { name: "notes", label: "Observações", type: "textarea", full: true },
 ];
 
+const LIFESPAN: Record<EquipmentType, number> = { printer: 5000, dryer: 3000, plate: 1500 };
+
 const blankFor = (type: EquipmentType): FormValues => ({
   type,
   name: "",
   price: "",
-  lifespanHours: type === "printer" ? 5000 : 3000,
-  powerWatts: type === "printer" ? 120 : 50,
+  lifespanHours: LIFESPAN[type],
+  powerWatts: type === "printer" ? 120 : type === "dryer" ? 50 : 0,
+  energyPct: 100,
   maintenancePerHour: 0,
+  hoursBeforeApp: 0,
   purchaseDate: today(),
   active: true,
+  isDefault: false,
+  paidOff: false,
 });
 
 const TYPE_OPTIONS = [
   { value: "printer", label: "Impressoras" },
+  { value: "plate", label: "Placas" },
   { value: "dryer", label: "Secadoras" },
 ];
+
+const TYPE_NAMES: Record<EquipmentType, string> = { printer: "impressora", dryer: "secadora", plate: "placa" };
 
 const STATUS_OPTIONS = [
   { value: "active", label: "Em uso" },
@@ -94,6 +132,11 @@ const STATUS_OPTIONS = [
 
 const SECTIONS: { type: EquipmentType; title: string; subtitle: string }[] = [
   { type: "printer", title: "Impressoras", subtitle: "Depreciação + energia + manutenção por hora de impressão." },
+  {
+    type: "plate",
+    title: "Placas de impressão",
+    subtitle: "Desgaste por hora de impressão. O consumo da placa ajusta a energia da impressora (placa fria gasta menos).",
+  },
   { type: "dryer", title: "Secadoras de filamento", subtitle: "Depreciação + energia por hora de secagem." },
 ];
 
@@ -191,6 +234,7 @@ export const Equipment = () => {
                       <TableCell align="right">Vida útil</TableCell>
                       <TableCell align="right">Consumo</TableCell>
                       <TableCell align="right">Custo/h</TableCell>
+                      <TableCell title="Desgaste já cobrado nas peças das impressões concluídas">Já se pagou</TableCell>
                       <TableCell />
                     </TableRow>
                   </TableHead>
@@ -208,18 +252,28 @@ export const Equipment = () => {
                                   {equipment.name}
                                 </Typography>
                                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                                  {[equipment.brand, equipment.purchaseDate && `Comprada em ${date(equipment.purchaseDate)}`]
+                                  {[equipment.finish && `Acabamento: ${equipment.finish}`, equipment.brand, equipment.purchaseDate && `Comprada em ${date(equipment.purchaseDate)}`]
                                     .filter(Boolean)
                                     .join(" · ")}
                                 </Typography>
                               </Box>
                               {equipment.active === false && <Chip label="inativo" size="small" />}
+                              {equipment.type === "plate" && equipment.isDefault && <Chip label="padrão" size="small" color="primary" variant="outlined" />}
+                              <PaidOffChip item={equipment} />
                             </Stack>
                           </TableCell>
                           <TableCell align="right">{money(equipment.price)}</TableCell>
                           <TableCell align="right">{equipment.lifespanHours} h</TableCell>
-                          <TableCell align="right">{equipment.powerWatts} W</TableCell>
+                          <TableCell align="right">
+                            {equipment.type === "plate" ? `${equipment.energyPct ?? 100}%` : `${equipment.powerWatts} W`}
+                          </TableCell>
                           <TableCell align="right">{money(hourlyCost.depreciation + hourlyCost.maintenance)}</TableCell>
+                          <TableCell>
+                            <PaybackBar
+                              payback={equipment.payback}
+                              usedLabel={(hours) => `${decimal(hours)} de ${decimal(equipment.lifespanHours)} h de uso`}
+                            />
+                          </TableCell>
                           <TableCell align="right">
                             <RowActions
                               actions={[
@@ -241,7 +295,7 @@ export const Equipment = () => {
 
       {editing && (
         <FormDialog
-          title={`${editing.id ? "Editar" : "Nova"} ${editing.type === "printer" ? "impressora" : "secadora"}`}
+          title={`${editing.id ? "Editar" : "Nova"} ${TYPE_NAMES[editing.type as EquipmentType]}`}
           fields={fieldsFor(editing.type)}
           initial={editing}
           onSubmit={save}
@@ -252,8 +306,12 @@ export const Equipment = () => {
 
             return values.price > 0 && values.lifespanHours > 0 ? (
               <Alert severity="info" icon={false} sx={{ mt: 2 }}>
-                Depreciação: <b>{money(hourlyCost.depreciation)}/h</b> · Energia:{" "}
-                <b>{hourlyCost.energyKwh.toFixed(3)} kWh/h</b>
+                Depreciação: <b>{money(hourlyCost.depreciation)}/h</b>
+                {values.type === "plate" ? (
+                  <> · Energia da impressora: <b>{Number(values.energyPct) || 100}%</b></>
+                ) : (
+                  <> · Energia: <b>{hourlyCost.energyKwh.toFixed(3)} kWh/h</b></>
+                )}
               </Alert>
             ) : null;
           }}

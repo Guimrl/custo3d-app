@@ -14,6 +14,7 @@ import SpaceDashboardOutlinedIcon from "@mui/icons-material/SpaceDashboardOutlin
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
 import WarehouseOutlinedIcon from "@mui/icons-material/WarehouseOutlined";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
+import ThermostatOutlinedIcon from "@mui/icons-material/ThermostatOutlined";
 import WidgetsOutlinedIcon from "@mui/icons-material/WidgetsOutlined";
 import {
   AppBar,
@@ -40,6 +41,7 @@ import { Loading } from "./components/common";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Brands } from "./pages/Brands";
+import { FilamentTypes } from "./pages/FilamentTypes";
 import { Calculator } from "./pages/Calculator";
 import { Dashboard } from "./pages/Dashboard";
 import { Displays } from "./pages/Displays";
@@ -79,6 +81,7 @@ const PAGES: (Page & { group?: MenuGroup; bottom?: boolean; hidden?: boolean })[
   { path: "/produtos", label: "Produtos", group: "Vendas", icon: <StorefrontOutlinedIcon />, element: <Showcase /> },
   { path: "/carreteis", label: "Carretéis", group: "Cadastros", icon: <WidgetsOutlinedIcon />, element: <Spools /> },
   { path: "/marcas", label: "Marcas", group: "Cadastros", icon: <SellOutlinedIcon />, element: <Brands /> },
+  { path: "/tipos-de-filamento", label: "Tipos de filamento", group: "Cadastros", icon: <ThermostatOutlinedIcon />, element: <FilamentTypes /> },
   { path: "/materiais", label: "Materiais", group: "Cadastros", icon: <Inventory2OutlinedIcon />, element: <Supplies /> },
   { path: "/equipamentos", label: "Equipamentos", group: "Cadastros", icon: <PrintOutlinedIcon />, element: <Equipment /> },
   { path: "/parceiros", label: "Parceiros", group: "Cadastros", icon: <HandshakeOutlinedIcon />, element: <Partners /> },

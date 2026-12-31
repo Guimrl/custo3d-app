@@ -96,6 +96,15 @@ const fieldsFor = (brands: BrandDoc[]): FieldDef[] => {
     { name: "remainingGrams", label: "Quanto resta", type: "number", suffix: "g" },
     { name: "emptySpoolGrams", label: "Carretel vazio (tara)", type: "number", suffix: "g", help: "Vazio = usa a tara da marca" },
     { name: "diameter", label: "Diâmetro", type: "number", suffix: "mm" },
+    { name: "nozzleTemp", label: "Temperatura do bico", type: "number", suffix: "°C", help: "A que você usa neste carretel" },
+    { name: "bedTemp", label: "Temperatura da mesa", type: "number", suffix: "°C" },
+    {
+      name: "energyPct",
+      label: "Consumo da impressora",
+      type: "number",
+      suffix: "%",
+      help: "Vazio = o do tipo de filamento (PLA 100%, PETG 120%…). Preencha se imprime este mais quente ou mais frio.",
+    },
     { name: "purchaseDate", label: "Data da compra", type: "date" },
     { name: "supplier", label: "Onde comprou", full: true },
     {

@@ -30,7 +30,7 @@ export interface Settings {
 }
 
 // Equipamentos
-export type EquipmentType = "printer" | "dryer";
+export type EquipmentType = "printer" | "dryer" | "plate";
 
 export interface Equipment {
   type: EquipmentType;
@@ -44,6 +44,19 @@ export interface Equipment {
   powerWatts: number;
   /** Custo de manutenção rateado por hora (bicos, correias, PEI…). Só impressoras. */
   maintenancePerHour?: number;
+  /** Só placas: consumo da impressora com esta placa, em % (placa fria ≈ 70%). */
+  energyPct?: number;
+  /** Só placas: acabamento que deixa na peça (ex.: estrelas, fibra de carbono). */
+  finish?: string;
+  /** Só placas: vem escolhida ao calcular. */
+  isDefault?: boolean;
+  /** Marcação manual: já se pagou. */
+  paidOff?: boolean;
+  paidOffAt?: string | null;
+  /** Horas de uso antes de começar a registrar no app. */
+  hoursBeforeApp?: number;
+  /** Vem da API: uso e desgaste já cobrado nas peças. */
+  payback?: Payback;
   active?: boolean;
   /** Link da foto (http/https): de qualquer site ou enviada pelo ImgBB. */
   photoUrl?: string;
@@ -52,6 +65,17 @@ export interface Equipment {
   notes?: string;
 }
 export type EquipmentDoc = Equipment & DbFields;
+
+// Tipos de filamento (PLA, PETG…): consumo e temperaturas típicas
+export interface FilamentType {
+  name: string;
+  /** Consumo da impressora com este material, em % do cadastrado nela (PLA = 100%). */
+  energyPct: number;
+  nozzleTemp?: number | null;
+  bedTemp?: number | null;
+  notes?: string;
+}
+export type FilamentTypeDoc = FilamentType & DbFields;
 
 // Carretéis de filamento
 export type ColorMode = "solid" | "stripes" | "gradient";
@@ -80,6 +104,11 @@ export interface Spool {
   remainingGrams: number;
   /** Peso do carretel vazio (tara), para conferir o restante pesando na balança. */
   emptySpoolGrams?: number;
+  /** Temperaturas que você usa neste carretel (°C). */
+  nozzleTemp?: number | null;
+  bedTemp?: number | null;
+  /** Consumo da impressora com este carretel, em %. Vazio = o do tipo de filamento. */
+  energyPct?: number | null;
   /** Quanto você pagou pelo carretel inteiro. */
   pricePaid: number;
   purchaseDate?: string;
@@ -417,6 +446,17 @@ export interface MoveLine {
   quantity: number;
 }
 
+/** Quanto do valor pago já voltou como desgaste cobrado nas peças (impressões concluídas). */
+export interface Payback {
+  /** Horas de uso (equipamentos) ou quantidade usada (materiais). */
+  used: number;
+  recovered: number;
+  price: number;
+  pct: number;
+  /** O recuperado já cobre o valor pago. */
+  paidOff: boolean;
+}
+
 // Outros materiais
 /**
  * Qualquer coisa que entra na peça além do filamento: argola de chaveiro, ímã,
@@ -441,6 +481,11 @@ export interface Supply {
   purchaseDate?: string;
   /** Histórico de compras: o cadastro e cada reposição. */
   purchases?: SupplyPurchase[];
+  /** Marcação manual: já se pagou. */
+  paidOff?: boolean;
+  paidOffAt?: string | null;
+  /** Vem da API: quanto já foi usado e cobrado nas peças. */
+  payback?: Payback;
   archived?: boolean;
   notes?: string;
 }
@@ -468,6 +513,17 @@ export interface PrintFilament {
   pricePerGram?: number;
 }
 
+/**
+ * Uma placa (rodada) da impressão, quando o orçamento é feito "por placas":
+ * tempo e filamentos só dela. O total da impressão é a soma de todas.
+ */
+export interface PrintPlate {
+  name?: string;
+  /** Tempo desta placa em horas decimais (1h30 = 1.5). */
+  hours: number;
+  filaments: PrintFilament[];
+}
+
 export interface PrintSupply {
   supplyId?: string | null;
   label?: string;
@@ -483,6 +539,8 @@ export interface PrintInput {
   status?: PrintStatus;
   printerId?: string | null;
   dryerId?: string | null;
+  /** Placa de impressão (equipamento do tipo "plate"). */
+  plateId?: string | null;
   /** Tempo de impressão em horas decimais (1h30 = 1.5). */
   printHours: number;
   /** Tempo na secadora em horas decimais. */
@@ -492,6 +550,11 @@ export interface PrintInput {
   quantity: number;
   extraCost?: number;
   filaments: PrintFilament[];
+  /**
+   * Orçamento por placas. Com alguma placa, `printHours` e `filaments` são a
+   * soma delas (a API recalcula); vazio = tempo e cores informados direto.
+   */
+  plates?: PrintPlate[];
   supplies: PrintSupply[];
   /** Preço unitário de venda escolhido (opcional). */
   salePrice?: number | "";
@@ -532,6 +595,7 @@ export type CostKey =
   | "energy"
   | "printerWear"
   | "dryerWear"
+  | "plateWear"
   | "labor"
   | "extra"
   | "failure";
@@ -550,11 +614,19 @@ export interface CostSheet {
   printerName?: string;
   dryerId?: string;
   dryerName?: string;
+  plateId?: string;
+  plateName?: string;
+  /** Acabamento da placa (ex.: fibra de carbono). */
+  plateFinish?: string;
+  /** Consumo usado na conta (% do da impressora). */
+  energyPct?: number;
   printHours: number;
   dryHours: number;
   laborMinutes: number;
   extraCost: number;
   filaments: { spoolId?: string; label: string; colors?: string[]; grams: number; pricePerGram: number }[];
+  /** Conta feita por placas: tempo e filamentos de cada uma (os totais acima são a soma). */
+  plates?: { name?: string; hours: number; filaments: CostSheet["filaments"] }[];
   supplies: { supplyId?: string; label: string; qty: number; unit: string; unitCost: number }[];
   breakdown: CostLine[];
   /** Custo do lote. */
@@ -608,6 +680,8 @@ export interface CostResult {
   quantity: number;
   filamentGrams: number;
   energyKwh: number;
+  /** Consumo usado na conta, em % do da impressora (material × placa). */
+  energyPct?: number;
   breakdown: CostLine[];
   /** Custo do lote inteiro. */
   totalCost: number;

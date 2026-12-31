@@ -32,6 +32,7 @@ export const costSheetSummary = (sheet: CostSheet) =>
     sheet.filamentGrams ? grams(sheet.filamentGrams) : "",
     sheet.printHours ? `${hours(sheet.printHours)} de impressão` : "",
     sheet.laborMinutes ? `${decimal(sheet.laborMinutes, 0)} min de trabalho` : "",
+    sheet.plateFinish ? `placa ${sheet.plateFinish}` : "",
     ...sheet.supplies.map((usedSupply) => `${decimal(usedSupply.qty, 2)} ${usedSupply.unit} ${usedSupply.label}`),
     sheet.quantity > 1 ? `lote de ${sheet.quantity}` : "",
   ]
@@ -44,10 +45,26 @@ export const CostSheetView = ({ sheet }: { sheet: CostSheet }) => (
     <Stack spacing={0.75}>
       <Line label="Peças por lote" value={String(sheet.quantity)} />
       <Line label="Impressora" value={sheet.printerName ? `${sheet.printerName} · ${hours(sheet.printHours)}` : "—"} />
+      {sheet.plateName && <Line label="Tipo de placa" value={[sheet.plateName, sheet.plateFinish && `acabamento ${sheet.plateFinish}`].filter(Boolean).join(" · ")} />}
       {sheet.dryerName && <Line label="Secadora" value={`${sheet.dryerName} · ${hours(sheet.dryHours)}`} />}
       <Line label="Trabalho manual" value={`${decimal(sheet.laborMinutes, 0)} min`} />
       {sheet.extraCost > 0 && <Line label="Outros custos" value={money(sheet.extraCost)} />}
     </Stack>
+
+    {Boolean(sheet.plates?.length) && (
+      <Box>
+        <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Placas</Typography>
+        <Stack spacing={0.75}>
+          {sheet.plates?.map((plate, position) => (
+            <Line
+              key={position}
+              label={[`Placa ${position + 1}`, plate.name].filter(Boolean).join(" · ")}
+              value={[hours(plate.hours), ...plate.filaments.map((filament) => `${filament.label} ${grams(filament.grams)}`)].join(" · ")}
+            />
+          ))}
+        </Stack>
+      </Box>
+    )}
 
     {sheet.filaments.length > 0 && (
       <Box>
@@ -130,7 +147,7 @@ export const CostSheetView = ({ sheet }: { sheet: CostSheet }) => (
         <Typography variant="h6" sx={{ color: "primary.main" }}>{money(sheet.unitCost)}</Typography>
       </Stack>
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
-        {grams(sheet.filamentGrams)} de filamento · {sheet.energyKwh} kWh · falha {percent(sheet.failureRatePct)} · calculado em {date(sheet.calculatedAt)}.
+        {grams(sheet.filamentGrams)} de filamento · {sheet.energyKwh} kWh{sheet.energyPct && sheet.energyPct !== 100 ? ` (consumo ${sheet.energyPct}%)` : ""} · falha {percent(sheet.failureRatePct)} · calculado em {date(sheet.calculatedAt)}.
         Preços dos carretéis e materiais desse dia.
       </Typography>
     </Stack>

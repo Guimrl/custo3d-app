@@ -29,6 +29,7 @@ import { useFeedback } from "../components/FeedbackProvider";
 import { FilterBar } from "../components/FilterBar";
 import { FormDialog, type FieldDef, type FormValues } from "../components/FormDialog";
 import { PageHeader } from "../components/PageHeader";
+import { PaidOffChip, PaybackBar } from "../components/Payback";
 import { Photo, PhotoField } from "../components/Photo";
 import { RowActions } from "../components/RowActions";
 import { matches, uniqueSorted, useFilters } from "../hooks/useFilters";
@@ -63,6 +64,7 @@ const fieldsFor = (categories: string[]): FieldDef[] => [
   { name: "quantityRemaining", label: "Quantidade restante", type: "number", help: "Vazio = tudo o que comprou" },
   { name: "purchaseDate", label: "Data da compra", type: "date" },
   { name: "supplier", label: "Fornecedor", full: true },
+  { name: "paidOff", label: "Marcar como pago à mão", type: "switch", full: true, help: "A etiqueta liga sozinha quando o que foi cobrado nas peças cobre o valor pago." },
   {
     name: "photoUrl",
     label: "Foto",
@@ -254,6 +256,7 @@ export const Supplies = () => {
                   <TableCell align="right">Custo unitário</TableCell>
                   <TableCell>Estoque</TableCell>
                   <TableCell align="right">Valor em estoque</TableCell>
+                  <TableCell title="Usado e cobrado nas peças das impressões concluídas">Já se pagou</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -280,6 +283,7 @@ export const Supplies = () => {
                             </Typography>
                           </Box>
                           {supply.archived && <Chip label="arquivado" size="small" />}
+                          <PaidOffChip item={supply} />
                         </Stack>
                       </TableCell>
                       <TableCell align="right">
@@ -292,6 +296,12 @@ export const Supplies = () => {
                         </Typography>
                       </TableCell>
                       <TableCell align="right">{money(unitCost * supply.quantityRemaining)}</TableCell>
+                      <TableCell>
+                        <PaybackBar
+                          payback={supply.payback}
+                          usedLabel={(used) => `${decimal(used)} de ${decimal(supply.quantityPurchased)} ${supply.unit} usados nas peças`}
+                        />
+                      </TableCell>
                       <TableCell align="right">
                         <RowActions
                           actions={[
