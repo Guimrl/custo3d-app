@@ -46,6 +46,7 @@ export const CostSheetView = ({ sheet }: { sheet: CostSheet }) => (
       <Line label="Peças por lote" value={String(sheet.quantity)} />
       <Line label="Impressora" value={sheet.printerName ? `${sheet.printerName} · ${hours(sheet.printHours)}` : "—"} />
       {sheet.plateName && <Line label="Tipo de placa" value={[sheet.plateName, sheet.plateFinish && `acabamento ${sheet.plateFinish}`].filter(Boolean).join(" · ")} />}
+      {sheet.nozzleName && <Line label="Bico" value={sheet.nozzleName} />}
       {sheet.dryerName && <Line label="Secadora" value={`${sheet.dryerName} · ${hours(sheet.dryHours)}`} />}
       <Line label="Trabalho manual" value={`${decimal(sheet.laborMinutes, 0)} min`} />
       {sheet.extraCost > 0 && <Line label="Outros custos" value={money(sheet.extraCost)} />}

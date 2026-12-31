@@ -64,6 +64,7 @@ const BLANK_FORM: FormState = {
   printerId: "",
   dryerId: "",
   plateId: "",
+  nozzleId: "",
   printHours: 0,
   dryHours: 0,
   laborMinutes: 0,
@@ -85,11 +86,21 @@ const BLANK_FORM: FormState = {
 const findById = <T extends { id: string }>(list: T[], id?: string | null) =>
   list.find((item) => item.id === id);
 
-/** Placa que vem escolhida: a marcada como padrão (ou a primeira em uso). */
-const defaultPlate = (equipment: EquipmentDoc[]) => {
-  const plates = equipment.filter((item) => item.type === "plate" && item.active !== false);
+/** A placa serve nesta impressora? Placa sem impressora serve em todas; sem impressora escolhida, vale qualquer placa. */
+const fitsPrinter = (item: EquipmentDoc, printerId?: string | null) => !item.printerId || !printerId || item.printerId === printerId;
 
-  return plates.find((plate) => plate.isDefault) ?? plates[0];
+/** Placa que vem escolhida: a padrão da impressora, depois a padrão geral, depois a primeira em uso que serve nela. */
+const defaultPlate = (equipment: EquipmentDoc[], printerId?: string | null) => {
+  const options = equipment.filter((item) => item.type === "plate" && item.active !== false && fitsPrinter(item, printerId));
+
+  return options.find((item) => item.isDefault && item.printerId === printerId) ?? options.find((item) => item.isDefault) ?? options[0];
+};
+
+/** Bico que vem escolhido: o marcado como padrão (ou o primeiro em uso). */
+const defaultNozzle = (equipment: EquipmentDoc[]) => {
+  const options = equipment.filter((item) => item.type === "nozzle" && item.active !== false);
+
+  return options.find((item) => item.isDefault) ?? options[0];
 };
 
 /** Consumo (%) de um carretel: o dele, se informado; senão, o do tipo de filamento. */
@@ -161,7 +172,8 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
           api.get<Settings>("/settings"),
           api.get<EquipmentDoc[]>("/equipment"),
           api.get<FilamentTypeDoc[]>("/filament-types"),
-          api.get<SpoolDoc[]>("/spools"),
+          // Com os arquivados: uma impressão antiga pode usar um carretel que já acabou.
+          api.get<SpoolDoc[]>("/spools?all=true"),
           api.get<SupplyDoc[]>("/supplies"),
           api.get<ProductDoc[]>("/products"),
         ]);
@@ -175,6 +187,7 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
             printerId: print.printerId || "",
             dryerId: print.dryerId || "",
             plateId: print.plateId || "",
+            nozzleId: print.nozzleId || "",
             salePrice: print.salePrice || "",
             // Impressões antigas sem data de orçamento usam a data de cadastro.
             quotedAt: toInputDate(print.quotedAt ?? print.createdAt),
@@ -193,14 +206,16 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
             ...BLANK_FORM,
             name: costOnly?.initialName ?? "",
             printerId: printer?.id || "",
-            plateId: defaultPlate(equipment)?.id || "",
+            plateId: defaultPlate(equipment, printer?.id)?.id || "",
+            nozzleId: defaultNozzle(equipment)?.id || "",
             quotedAt: today(),
             ...(sheet && {
               quantity: sheet.quantity,
               printerId: sheet.printerId ?? "",
               dryerId: sheet.dryerId ?? "",
-              // Ficha antiga, sem placa: fica com a padrão.
-              plateId: sheet.plateId ?? defaultPlate(equipment)?.id ?? "",
+              // Ficha antiga, sem placa ou bico: fica com o padrão.
+              plateId: sheet.plateId ?? defaultPlate(equipment, sheet.printerId)?.id ?? "",
+              nozzleId: sheet.nozzleId ?? defaultNozzle(equipment)?.id ?? "",
               printHours: sheet.printHours,
               dryHours: sheet.dryHours,
               laborMinutes: sheet.laborMinutes,
@@ -237,6 +252,7 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
       printer: findById(data.equipment, form.printerId),
       dryer: findById(data.equipment, form.dryerId),
       plate: findById(data.equipment, form.plateId),
+      nozzle: findById(data.equipment, form.nozzleId),
       energyPct: form.plates?.length
         ? platesEnergyPct(form.plates.map((item) => ({ hours: item.hours, energyPct: energyPctOf(item.filaments) })))
         : energyPctOf(filaments),
@@ -311,9 +327,21 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
 
   const printers = data.equipment.filter((equipment) => equipment.type === "printer");
   const dryers = data.equipment.filter((equipment) => equipment.type === "dryer");
-  // Placas em uso (e a desta impressão, mesmo que tenha saído de uso).
-  const bedPlates = data.equipment.filter((equipment) => equipment.type === "plate" && (equipment.active !== false || equipment.id === form.plateId));
+  // Placas em uso que servem na impressora (e a desta impressão, mesmo que tenha saído de uso).
+  const bedPlates = data.equipment.filter((equipment) => equipment.type === "plate"
+    && ((equipment.active !== false && fitsPrinter(equipment, form.printerId)) || equipment.id === form.plateId));
+
+  /** Troca a impressora e, se a placa atual não serve nela, já escolhe a padrão da nova. */
+  const changePrinter = (printerId: string) =>
+    setForm((current) => {
+      const currentPlate = findById(data.equipment, current.plateId);
+      const keep = currentPlate && fitsPrinter(currentPlate, printerId);
+
+      return { ...current, printerId, plateId: keep ? currentPlate.id : defaultPlate(data.equipment, printerId)?.id ?? "" };
+    });
   const plate = findById(data.equipment, form.plateId);
+  const nozzles = data.equipment.filter((equipment) => equipment.type === "nozzle" && (equipment.active !== false || equipment.id === form.nozzleId));
+  const nozzle = findById(data.equipment, form.nozzleId);
   /** Material que manda no consumo (o de mais gramas), para explicar a conta. */
   const mainSpool = [...used.filaments]
     .filter((filament) => spoolEnergyPct(findById(data.spools, filament.spoolId), data.filamentTypes))
@@ -327,7 +355,7 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
 
   const deductFilament = form.deductFilament !== false;
   /** Carretéis em que falta filamento para esta impressão (somando todas as placas). */
-  const overStock = costOnly || !deductFilament ? [] : data.spools.filter((spool) =>
+  const overStock = costOnly || !deductFilament || filamentDeducted ? [] : data.spools.filter((spool) =>
     used.filaments.reduce((sum, filament) => sum + (filament.spoolId === spool.id ? Number(filament.grams) || 0 : 0), 0) > spool.remainingGrams);
 
   const stockMessage = (complete: boolean) => {
@@ -381,7 +409,7 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
 
       // Recarrega carretéis/materiais para o "resta X g" refletir a baixa.
       const [spools, supplies] = await Promise.all([
-        api.get<SpoolDoc[]>("/spools"),
+        api.get<SpoolDoc[]>("/spools?all=true"),
         api.get<SupplyDoc[]>("/supplies"),
       ]);
       setData((current) => current && { ...current, spools, supplies });
@@ -435,6 +463,8 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
       plateId: usedPlate?.id,
       plateName: usedPlate?.name,
       plateFinish: usedPlate?.finish,
+      nozzleId: nozzle?.id,
+      nozzleName: nozzle?.name,
       energyPct: result.energyPct,
       printHours: Number(used.printHours) || 0,
       dryHours: dryer ? Number(form.dryHours) || 0 : 0,
@@ -608,7 +638,7 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
                   select
                   label="Impressora"
                   value={form.printerId ?? ""}
-                  onChange={(event) => setField("printerId", event.target.value)}
+                  onChange={(event) => changePrinter(event.target.value)}
                 >
                   <MenuItem value="">Nenhuma</MenuItem>
                   {printers.map((printer) => (
@@ -629,7 +659,7 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
                   label="Tipo de placa"
                   value={form.plateId ?? ""}
                   onChange={(event) => setField("plateId", event.target.value)}
-                  helperText={bedPlates.length ? undefined : "Cadastre suas placas em Equipamentos."}
+                  helperText={bedPlates.length ? undefined : "Nenhuma placa para esta impressora. Cadastre em Equipamentos."}
                 >
                   <MenuItem value="">Sem placa</MenuItem>
                   {bedPlates.map((item) => (
@@ -644,6 +674,27 @@ export const Calculator = ({ costOnly }: CalculatorProps = {}) => {
                   {byPlates ? " (média das placas)" : mainSpool ? ` (${mainSpool.energyPct ? "carretel" : mainSpool.material})` : " (padrão)"}
                   {plate ? <> × <b>{plate.energyPct ?? 100}%</b> (placa)</> : null} = <b>{result.energyPct ?? 100}%</b>
                 </Typography>
+              </MachineRow>
+              <MachineRow>
+                <TextField
+                  select
+                  label="Bico"
+                  value={form.nozzleId ?? ""}
+                  onChange={(event) => setField("nozzleId", event.target.value)}
+                  helperText={nozzles.length ? undefined : "Cadastre seus bicos em Equipamentos."}
+                >
+                  <MenuItem value="">Sem bico</MenuItem>
+                  {nozzles.map((item) => (
+                    <MenuItem key={item.id} value={item.id}>
+                      {[item.name, item.nozzleSize && `${item.nozzleSize} mm`, item.nozzleMaterial].filter(Boolean).join(" · ")}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                {nozzle ? (
+                  <Typography variant="body2" sx={{ color: "text.secondary", alignSelf: "center" }}>
+                    Desgaste do bico neste lote: <b>{money(result.breakdown.find((line) => line.key === "nozzleWear")?.value)}</b>
+                  </Typography>
+                ) : <Box />}
               </MachineRow>
               <MachineRow>
                 <TextField

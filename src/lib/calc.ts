@@ -238,6 +238,8 @@ export interface CostInput {
   dryer?: EquipmentCostFields | null;
   /** Placa: desgaste por hora e ajuste do consumo. */
   plate?: EquipmentCostFields | null;
+  /** Bico: desgaste por hora de impressão. */
+  nozzle?: EquipmentCostFields | null;
   /** Consumo com o material usado, em % (vazio = 100%). */
   energyPct?: number | null;
   printHours?: number | string;
@@ -258,6 +260,7 @@ export const calculateCost = (input: CostInput): CostResult => {
   const printer = equipmentHourlyCost(input.printer);
   const dryer = equipmentHourlyCost(input.dryer);
   const plate = equipmentHourlyCost(input.plate);
+  const nozzle = equipmentHourlyCost(input.nozzle);
   const energyPct = energyFactorPct(input.energyPct, input.plate);
   const filaments = input.filaments || [];
   const supplies = input.supplies || [];
@@ -281,12 +284,13 @@ export const calculateCost = (input: CostInput): CostResult => {
   const printerWear = (printer.depreciation + printer.maintenance) * printHours;
   const dryerWear = dryer.depreciation * dryHours;
   const plateWear = plate.depreciation * printHours;
+  const nozzleWear = nozzle.depreciation * printHours;
   const labor =
     (toSafeNumber(input.laborMinutes) / 60) *
     toSafeNumber(settings.laborHourRate);
   const extra = toSafeNumber(input.extraCost);
   const failure =
-    (filament + energy + printerWear + dryerWear + plateWear) *
+    (filament + energy + printerWear + dryerWear + plateWear + nozzleWear) *
     percentToFraction(settings.failureRatePct);
 
   const total =
@@ -296,6 +300,7 @@ export const calculateCost = (input: CostInput): CostResult => {
     printerWear +
     dryerWear +
     plateWear +
+    nozzleWear +
     labor +
     extra +
     failure;
@@ -313,6 +318,7 @@ export const calculateCost = (input: CostInput): CostResult => {
       },
       { key: "dryerWear", label: "Desgaste da secadora", value: dryerWear },
       { key: "plateWear", label: "Desgaste da placa", value: plateWear },
+      { key: "nozzleWear", label: "Desgaste do bico", value: nozzleWear },
       { key: "labor", label: "Mão de obra", value: labor },
       { key: "extra", label: "Custos extras", value: extra },
       {

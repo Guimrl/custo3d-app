@@ -54,12 +54,13 @@ export const FilamentRow = ({
         <MenuItem value="">
           {filament.label ? `${filament.label} (carretel removido)` : "Escolha o carretel…"}
         </MenuItem>
-        {spools.map((option) => (
+        {/* Carretel arquivado (acabou) só aparece na linha que já usa ele. */}
+        {spools.filter((option) => !option.archived || option.id === filament.spoolId).map((option) => (
           <MenuItem key={option.id} value={option.id}>
             <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}>
               <ColorSwatch item={option} />
               <Typography variant="body2" noWrap>
-                {option.material} {option.color} {option.brand ? `· ${option.brand}` : ""} — resta{" "}
+                {option.material} {option.color} {option.brand ? `· ${option.brand}` : ""}{option.archived ? " (arquivado)" : ""} — resta{" "}
                 {grams(option.remainingGrams)} · {money(spoolPricePerGram(option) * 1000)}/kg
               </Typography>
             </Stack>

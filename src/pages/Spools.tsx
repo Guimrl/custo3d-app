@@ -167,7 +167,7 @@ export const Spools = () => {
     `/spools${filters.archived ? "?all=true" : ""}`,
   );
   const { items: brandList, reload: reloadBrands } = useResource<BrandDoc>("/brands");
-  const { confirm } = useFeedback();
+  const { confirm, notify } = useFeedback();
   const [lowStockGrams, setLowStockGrams] = useState(150);
   const [editing, setEditing] = useState<FormValues | null>(null);
   const isEditing = Boolean(editing);
@@ -214,9 +214,17 @@ export const Spools = () => {
     .filter((spool) => !spool.archived)
     .reduce((total, spool) => total + spool.remainingGrams, 0);
 
+  /** Carretel que zerou é arquivado pela API: avisa, para não parecer que sumiu. */
+  const notifyArchived = (saved: SpoolDoc, before?: SpoolDoc | null) => {
+    if (saved.archived && !before?.archived) {
+      notify("Carretel acabou e foi arquivado. Veja em Arquivados.", "success");
+    }
+  };
+
   const save = async (values: FormValues) => {
     if (values.id) {
-      await api.put(`/spools/${values.id}`, values);
+      const saved = await api.put<SpoolDoc>(`/spools/${values.id}`, values);
+      notifyArchived(saved, items.find((spool) => spool.id === values.id));
     } else {
       await api.post("/spools", values);
     }
@@ -224,10 +232,11 @@ export const Spools = () => {
   };
 
   const saveWeight = async (values: FormValues) => {
-    await api.put(`/spools/${weighing?.id}`, {
+    const saved = await api.put<SpoolDoc>(`/spools/${weighing?.id}`, {
       remainingGrams: remainingFromScale(values) ?? Number(values.remainingGrams),
       emptySpoolGrams: Number(values.emptySpoolGrams) || 0,
     });
+    notifyArchived(saved, weighing);
     await reload();
   };
 
@@ -324,7 +333,7 @@ export const Spools = () => {
                   </Typography>
                 </Stack>
                 <Typography variant="caption" component="p" sx={{ color: "text.secondary", mb: 1 }}>
-                  {[spool.brand, spool.diameter && `${spool.diameter} mm`].filter(Boolean).join(" · ")}
+                  {[spool.archived && (spool.remainingGrams > 0 ? "Arquivado" : "Acabou"), spool.brand, spool.diameter && `${spool.diameter} mm`].filter(Boolean).join(" · ")}
                 </Typography>
                 <StockBar value={spool.remainingGrams} max={spool.weightGrams} color={colorsOf(spool)[0]} />
                 <InfoRow label="Resta" value={`${grams(spool.remainingGrams)} de ${grams(spool.weightGrams)}`} />

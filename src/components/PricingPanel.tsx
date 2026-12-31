@@ -1,6 +1,7 @@
 import {
   Alert,
   Box,
+  Button,
   Card,
   CardActionArea,
   CardContent,
@@ -15,7 +16,7 @@ import {
   TableRow,
   Typography,
 } from "@mui/material";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   analyzePrice,
   minUnitPriceForBundle,
@@ -74,6 +75,7 @@ export const PricingPanel = ({ unitCost, settings, salePrice, onSalePriceChange 
   const [discountPct, setDiscountPct] = useState(10);
   const [take, setTake] = useState(2);
   const [pay, setPay] = useState(1);
+  const priceInput = useRef<HTMLInputElement>(null);
 
   if (unitCost <= 0) {
     return (
@@ -99,21 +101,34 @@ export const PricingPanel = ({ unitCost, settings, salePrice, onSalePriceChange 
     ...(hasPrice ? [{ label: "Seu preço", price: Number(salePrice) }] : []),
   ].map((row) => ({ ...row, ...simulateBundle(unitCost, row.price, take, pay, settings) }));
 
+  /** Sugestão igual ao preço final, se houver. Sem preço final, nenhuma fica marcada. */
+  const matchingTier = hasPrice ? tiers.find((tier) => Math.abs(chosenPrice - tier.price) < 0.005) : undefined;
+
+  /** Leva a sugestão para o campo do preço final e deixa o valor selecionado para ajustar. */
+  const applyTier = (price: number) => {
+    onSalePriceChange(price);
+    requestAnimationFrame(() => {
+      priceInput.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      priceInput.current?.focus({ preventScroll: true });
+      priceInput.current?.select();
+    });
+  };
+
   const tone = (profit: number, marginPct: number) => toneOf(profit, marginPct, settings.minMarginPct);
 
   return (
     <>
-      <Section title="Preço sugerido por peça" subtitle="Clique numa faixa para usá-la como preço de venda.">
+      <Section title="Preço sugerido por peça" subtitle="São só sugestões: nada é escolhido sozinho. Clique numa para levar o valor ao preço final.">
         <FieldGrid minWidth={220}>
           {tiers.map((tier) => {
-            const selected = Math.abs(chosenPrice - tier.price) < 0.005;
+            const selected = matchingTier?.key === tier.key;
 
             return (
               <Card
                 key={tier.key}
                 sx={{ borderColor: selected ? "primary.main" : undefined, borderWidth: selected ? 2 : 1 }}
               >
-                <CardActionArea onClick={() => onSalePriceChange(tier.price)} sx={{ height: "100%" }}>
+                <CardActionArea onClick={() => applyTier(tier.price)} sx={{ height: "100%" }}>
                   <CardContent>
                     <Typography variant="overline" sx={{ color: TIER_COLORS[tier.key], fontWeight: 700 }}>
                       {tier.label}
@@ -147,19 +162,53 @@ export const PricingPanel = ({ unitCost, settings, salePrice, onSalePriceChange 
         </FieldGrid>
       </Section>
 
-      <Section title="Seu preço de venda">
+      <Section title="Preço final por peça">
         <Stack spacing={2}>
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ alignItems: { sm: "center" } }}>
-            <Box sx={{ width: { sm: 200 } }}>
+          <Box
+            sx={{
+              p: 2,
+              borderRadius: 2,
+              border: 2,
+              borderColor: hasPrice ? "primary.main" : "warning.main",
+              bgcolor: "action.hover",
+            }}
+          >
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ alignItems: { sm: "center" } }}>
               <NumberField
-                label="Preço unitário"
+                label="Preço final"
                 suffix="R$"
                 step={0.01}
                 value={salePrice}
-                placeholder={chosenPrice.toFixed(2)}
+                placeholder="Digite o valor"
                 onChange={onSalePriceChange}
+                inputRef={priceInput}
+                sx={{ width: { sm: 260 }, flexShrink: 0, "& input": { fontSize: "1.75rem", fontWeight: 600, py: 1.5 } }}
               />
-            </Box>
+              <Box>
+                <Chip
+                  size="small"
+                  color={hasPrice ? "primary" : "warning"}
+                  label={!hasPrice ? "Você ainda não definiu o preço" : matchingTier ? `Igual à sugestão ${matchingTier.label}` : "Valor definido por você"}
+                />
+                <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.75 }}>
+                  {hasPrice
+                    ? "É este valor que será salvo."
+                    : "Digite o valor ou clique numa sugestão acima. Se deixar vazio, salva sem preço."}
+                </Typography>
+                {hasPrice && (
+                  <Button size="small" onClick={() => onSalePriceChange("")} sx={{ mt: 0.5, ml: -0.5 }}>
+                    Limpar preço
+                  </Button>
+                )}
+              </Box>
+            </Stack>
+          </Box>
+          {!hasPrice && (
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              Exemplo com a sugestão Ideal ({money(chosenPrice)}), até você definir o preço:
+            </Typography>
+          )}
+          <Box>
             <StatRow>
               <Stat label="Custo" value={money(unitCost)} />
               <Stat label="Taxa de venda" value={money(analysis.fee)} />
@@ -167,7 +216,7 @@ export const PricingPanel = ({ unitCost, settings, salePrice, onSalePriceChange 
               <Stat label="Margem" value={percent(analysis.marginPct)} />
               <Stat label="Markup" value={percent(analysis.markupPct)} />
             </StatRow>
-          </Stack>
+          </Box>
           <StatRow>
             <Stat label="Preço mínimo (empate)" value={money(analysis.breakEvenPrice)} />
             <Stat label={`Preço c/ margem mín. (${settings.minMarginPct}%)`} value={money(analysis.minMarginPrice)} />
@@ -181,7 +230,7 @@ export const PricingPanel = ({ unitCost, settings, salePrice, onSalePriceChange 
         <Stack direction={{ xs: "column", sm: "row" }} spacing={3} sx={{ alignItems: { sm: "center" } }}>
           <Box sx={{ flex: 1, minWidth: 220 }}>
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              Desconto de <b>{discountPct}%</b> sobre {money(chosenPrice)}
+              Desconto de <b>{discountPct}%</b> sobre {money(chosenPrice)}{hasPrice ? "" : " (exemplo com o Ideal)"}
             </Typography>
             <Slider
               value={discountPct}
@@ -193,7 +242,7 @@ export const PricingPanel = ({ unitCost, settings, salePrice, onSalePriceChange 
             />
           </Box>
           <StatRow>
-            <Stat label="Preço final" value={money(discount.price)} />
+            <Stat label="Com desconto" value={money(discount.price)} />
             <Stat label="Lucro" value={money(discount.profit)} tone={tone(discount.profit, discount.marginPct)} />
             <Stat label="Margem" value={percent(discount.marginPct)} />
           </StatRow>
